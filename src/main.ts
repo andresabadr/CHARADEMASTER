@@ -11,6 +11,12 @@ import {
 import { GameEngine, GameSnapshot, ROUND_TIME_MS, WORD_TIME_MS } from './game/engine';
 import { soundEngine } from './audio/soundEngine';
 import { attachVerticalSwipe } from './ui/gestures';
+import {
+  spawnPointBurst,
+  spawnScoreStarburst,
+  spawnSkipBurst,
+  spawnTimeoutShock
+} from './ui/fx';
 
 const app = document.getElementById('app') as HTMLDivElement;
 
@@ -19,6 +25,7 @@ let modalCategoryId: string | null = null;
 let modalError = '';
 let detachSwipe: (() => void) | null = null;
 let scoreCountTimerId: number | null = null;
+let lastRenderedSecond = -1;
 
 function formatRoundClock(ms: number): string {
   const totalSec = Math.ceil(ms / 1000);
@@ -47,19 +54,23 @@ function renderHome(): void {
     const isSelected = cat.id === selectedCat.id;
     const count = getCategoryWords(cat.id).length;
     const best = getHighScore(cat.id);
+    const mixClass = cat.isMix ? 'cat-card-featured' : '';
     return `
       <button
         type="button"
-        class="cat-card ${isSelected ? 'selected' : ''}"
+        class="cat-card ${mixClass} ${isSelected ? 'selected' : ''}"
         data-cat-id="${cat.id}"
         style="--cat-color: ${cat.color}; --cat-accent: ${cat.accent};"
       >
+        ${isSelected ? '<span class="cat-check" aria-hidden="true">✓</span>' : ''}
         <div class="cat-card-top">
-          <span class="cat-icon" aria-hidden="true">${cat.icon}</span>
+          <span class="cat-icon-badge" aria-hidden="true">${cat.icon}</span>
           ${best > 0 ? `<span class="cat-best" title="Récord">★ ${best}</span>` : ''}
         </div>
-        <div class="cat-name">${escapeHtml(cat.name)}</div>
-        <div class="cat-meta">${count} palabras</div>
+        <div class="cat-copy">
+          <div class="cat-name">${escapeHtml(cat.name)}</div>
+          <div class="cat-meta">${cat.isMix ? `Todas las categorías · ${count} palabras` : `${count} palabras`}</div>
+        </div>
       </button>
     `;
   }).join('');
@@ -68,37 +79,41 @@ function renderHome(): void {
 
   app.innerHTML = `
     <div class="screen screen-home">
+      <div class="stage-rays" aria-hidden="true"></div>
       <header class="home-header">
         <div class="brand">
-          <span class="brand-badge">🎭</span>
-          <div>
-            <h1 class="brand-title">CHARADEMASTER</h1>
-            <p class="brand-sub">30s por palabra · 2 min por ronda</p>
+          <div class="brand-emblem" aria-hidden="true">🎭</div>
+          <div class="brand-lockup">
+            <h1 class="brand-title"><span>CHARADE</span><em>MASTER</em></h1>
+            <div class="brand-chips">
+              <span class="chip">⏱ 30s / palabra</span>
+              <span class="chip">🏁 2 min</span>
+            </div>
           </div>
         </div>
-        <button type="button" class="icon-btn" id="btn-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
+        <button type="button" class="arcade-icon-btn" id="btn-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
           ${muted ? '🔇' : '🔊'}
         </button>
       </header>
 
       <section class="rules-strip" aria-label="Controles del juego">
         <div class="rule-pill rule-up">
-          <span class="rule-arrow">▲</span>
-          <span>Slide arriba = <strong>+1 Punto</strong></span>
+          <span class="rule-badge">▲</span>
+          <span>Arriba = <strong>+1 Punto</strong></span>
         </div>
         <div class="rule-pill rule-down">
-          <span class="rule-arrow">▼</span>
-          <span>Slide abajo = <strong>Siguiente</strong></span>
+          <span class="rule-badge">▼</span>
+          <span>Abajo = <strong>Siguiente</strong></span>
         </div>
       </section>
 
       <section class="categories-section">
         <div class="section-row">
-          <h2>Elige una categoría</h2>
+          <h2>Elige tu mazo</h2>
           ${
             !selectedCat.isMix
-              ? `<button type="button" class="text-action-btn" id="btn-open-words">+ Añadir palabras</button>`
-              : ''
+              ? `<button type="button" class="mini-arcade-btn" id="btn-open-words">+ Palabras</button>`
+              : '<span class="mix-hint">Todas mezcladas</span>'
           }
         </div>
         <div class="categories-grid" role="listbox" aria-label="Categorías">
@@ -109,12 +124,12 @@ function renderHome(): void {
       <footer class="home-footer">
         <button
           type="button"
-          class="btn-primary btn-play"
+          class="btn-arcade-play"
           id="btn-start-game"
-          style="--cat-color: ${selectedCat.color};"
         >
-          <span>JUGAR ${escapeHtml(selectedCat.name.toUpperCase())}</span>
-          <span class="play-sub">${selectedCount} palabras · 02:00</span>
+          <span class="play-gloss" aria-hidden="true"></span>
+          <span class="play-main">▶ ¡JUGAR ${escapeHtml(selectedCat.name.toUpperCase())}!</span>
+          <span class="play-sub">${selectedCount} cartas · 02:00</span>
         </button>
       </footer>
       ${modalHtml}
@@ -124,13 +139,16 @@ function renderHome(): void {
   document.getElementById('btn-mute')?.addEventListener('click', () => {
     soundEngine.unlock();
     soundEngine.toggleMute();
+    soundEngine.playTap();
     renderHome();
   });
 
   document.querySelectorAll<HTMLButtonElement>('.cat-card').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.catId;
-      if (id) {
+      if (id && id !== selectedCategoryId) {
+        soundEngine.unlock();
+        soundEngine.playTap();
         selectedCategoryId = id;
         renderHome();
       }
@@ -138,6 +156,8 @@ function renderHome(): void {
   });
 
   document.getElementById('btn-open-words')?.addEventListener('click', () => {
+    soundEngine.unlock();
+    soundEngine.playTap();
     modalCategoryId = selectedCat.id;
     modalError = '';
     renderHome();
@@ -159,7 +179,7 @@ function renderCustomWordsModal(categoryId: string): string {
 
   const listHtml =
     custom.length === 0
-      ? `<p class="modal-empty">Aún no has añadido palabras personalizadas en ${escapeHtml(cat.name)}.</p>`
+      ? `<p class="modal-empty">Aún no has agregado cartas propias a ${escapeHtml(cat.name)}.</p>`
       : `<ul class="custom-words-list">
           ${custom
             .map(
@@ -177,15 +197,15 @@ function renderCustomWordsModal(categoryId: string): string {
     <div class="modal-backdrop" id="modal-backdrop">
       <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="Añadir palabras">
         <div class="modal-header">
-          <h3>${cat.icon} Palabras en ${escapeHtml(cat.name)}</h3>
-          <button type="button" class="icon-btn icon-btn-sm" id="btn-close-modal" aria-label="Cerrar">✕</button>
+          <h3>${cat.icon} Cartas en ${escapeHtml(cat.name)}</h3>
+          <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-close-modal" aria-label="Cerrar">✕</button>
         </div>
         <form class="add-word-form" id="add-word-form">
           <input
             type="text"
             id="input-custom-word"
             class="word-input"
-            placeholder="Escribe una palabra nueva..."
+            placeholder="Nueva palabra..."
             maxlength="48"
             autocomplete="off"
           />
@@ -205,6 +225,7 @@ function bindModalEvents(categoryId: string): void {
   const input = document.getElementById('input-custom-word') as HTMLInputElement | null;
 
   const close = () => {
+    soundEngine.playTap();
     modalCategoryId = null;
     modalError = '';
     renderHome();
@@ -221,6 +242,7 @@ function bindModalEvents(categoryId: string): void {
     if (!res.ok) {
       modalError = res.reason ?? 'No se pudo añadir.';
     } else {
+      soundEngine.playTap();
       modalError = '';
     }
     renderHome();
@@ -231,6 +253,7 @@ function bindModalEvents(categoryId: string): void {
     btn.addEventListener('click', () => {
       const w = btn.dataset.word;
       if (w) {
+        soundEngine.playTap();
         removeCustomWord(categoryId, w);
         renderHome();
       }
@@ -240,15 +263,20 @@ function bindModalEvents(categoryId: string): void {
 
 function renderCountdown(snap: GameSnapshot): void {
   cleanupSwipe();
+  cleanupScoreCounter();
   const cat = snap.category!;
   app.innerHTML = `
     <div class="screen screen-countdown" style="--cat-color: ${cat.color};">
+      <div class="stage-rays" aria-hidden="true"></div>
       <div class="countdown-cat">${cat.icon} ${escapeHtml(cat.name)}</div>
       <div class="countdown-label">¡PREPÁRATE!</div>
-      <div class="countdown-number" key="${snap.countdownValue}">${snap.countdownValue}</div>
+      <div class="countdown-ring-wrap">
+        <div class="countdown-ripple" aria-hidden="true"></div>
+        <div class="countdown-number">${snap.countdownValue}</div>
+      </div>
       <div class="countdown-hints">
-        <span>▲ Arriba: Punto</span>
-        <span>▼ Abajo: Siguiente</span>
+        <span class="hint-chip chip-up">▲ Arriba: Punto</span>
+        <span class="hint-chip chip-down">▼ Abajo: Pasar</span>
       </div>
     </div>
   `;
@@ -258,18 +286,10 @@ function renderPlaying(snap: GameSnapshot): void {
   const cat = snap.category!;
   const muted = soundEngine.isMuted();
   const wordSecs = Math.ceil(snap.wordRemainingMs / 1000);
+  lastRenderedSecond = wordSecs;
   const wordPct = Math.max(0, Math.min(100, (snap.wordRemainingMs / WORD_TIME_MS) * 100));
   const roundPct = Math.max(0, Math.min(100, (snap.roundRemainingMs / ROUND_TIME_MS) * 100));
   const isUrgent = wordSecs <= 5 && snap.feedbackState === 'none';
-
-  const feedbackBanner =
-    snap.feedbackState === 'point'
-      ? '<div class="feedback-badge badge-point">+1 PUNTO</div>'
-      : snap.feedbackState === 'skip'
-        ? '<div class="feedback-badge badge-skip">SIGUIENTE</div>'
-        : snap.feedbackState === 'timeout'
-          ? '<div class="feedback-badge badge-timeout">🔔 ¡TIEMPO AGOTADO!</div>'
-          : '';
 
   const cardStateClass =
     snap.feedbackState === 'point'
@@ -280,24 +300,37 @@ function renderPlaying(snap: GameSnapshot): void {
           ? 'card-timeout'
           : '';
 
+  const deckLiftClass =
+    snap.feedbackState === 'point' || snap.feedbackState === 'skip' ? 'deck-promote' : '';
+
+  const streakHtml =
+    snap.streak >= 2
+      ? `<span class="hud-streak" aria-label="Racha de ${snap.streak}">🔥 x${snap.streak}</span>`
+      : '';
+
   app.innerHTML = `
     <div class="screen screen-playing state-${snap.feedbackState}" id="play-stage" style="--cat-color: ${cat.color};">
+      <div class="stage-rays stage-rays-subtle" aria-hidden="true"></div>
       <header class="play-hud">
-        <button type="button" class="icon-btn icon-btn-sm" id="btn-exit" aria-label="Salir">✕</button>
+        <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-exit" aria-label="Salir">✕</button>
+
         <div class="hud-center">
-          <div class="hud-round-timer ${snap.roundRemainingMs <= 15_000 ? 'urgent' : ''}" id="hud-round-clock">
-            ${formatRoundClock(snap.roundRemainingMs)}
+          <div class="hud-clock-pill ${snap.roundRemainingMs <= 15_000 ? 'urgent' : ''}">
+            <span class="hud-clock-icon" aria-hidden="true">⏱</span>
+            <span class="hud-round-timer" id="hud-round-clock">${formatRoundClock(snap.roundRemainingMs)}</span>
           </div>
           <div class="hud-round-bar">
             <div class="hud-round-bar-fill" id="hud-round-fill" style="width: ${roundPct}%"></div>
           </div>
         </div>
+
         <div class="hud-right">
-          <div class="hud-score" aria-label="Puntos">
+          ${streakHtml}
+          <div class="hud-score ${snap.feedbackState === 'point' ? 'score-pop' : ''}" aria-label="Puntos">
             <span class="hud-score-val">${snap.score}</span>
             <span class="hud-score-lbl">PTS</span>
           </div>
-          <button type="button" class="icon-btn icon-btn-sm" id="btn-play-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
+          <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-play-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
             ${muted ? '🔇' : '🔊'}
           </button>
         </div>
@@ -309,20 +342,41 @@ function renderPlaying(snap: GameSnapshot): void {
       </div>
 
       <main class="play-arena">
-        <div class="word-card ${cardStateClass}" id="word-card">
-          <div class="word-timer-box ${isUrgent ? 'urgent' : ''}" id="word-timer-box">
-            <div class="word-timer-row">
-              <span class="word-timer-label">TIEMPO</span>
-              <span class="word-timer-value" id="word-timer-val">${wordSecs}s</span>
-            </div>
-            <div class="word-timer-track">
-              <div class="word-timer-fill" id="word-timer-fill" style="width: ${wordPct}%"></div>
-            </div>
-          </div>
+        <div class="deck-stack ${deckLiftClass}">
+          <div class="deck-under deck-under-2" aria-hidden="true"></div>
+          <div class="deck-under deck-under-1" aria-hidden="true"></div>
 
-          <div class="word-category-tag">${cat.icon} ${escapeHtml(cat.name)}</div>
-          <div class="word-text">${escapeHtml(snap.currentWord)}</div>
-          ${feedbackBanner}
+          <div class="word-card ${cardStateClass}" id="word-card">
+            <div class="card-ribbon">
+              <span>${cat.icon} ${escapeHtml(cat.name)}</span>
+            </div>
+
+            <div class="word-timer-box ${isUrgent ? 'urgent' : ''}" id="word-timer-box">
+              <div class="word-timer-row">
+                <span class="word-timer-label">TIEMPO</span>
+                <span class="word-timer-value" id="word-timer-val">${wordSecs}s</span>
+              </div>
+              <div class="word-timer-track">
+                <div class="word-timer-fill" id="word-timer-fill" style="width: ${wordPct}%"></div>
+              </div>
+            </div>
+
+            <div class="word-stage">
+              <div class="word-text">${escapeHtml(snap.currentWord)}</div>
+            </div>
+
+            <div class="swipe-stamp stamp-point ${snap.feedbackState === 'point' ? 'stamped' : ''}" id="stamp-point">
+              ¡PUNTO! +1
+            </div>
+            <div class="swipe-stamp stamp-skip ${snap.feedbackState === 'skip' ? 'stamped' : ''}" id="stamp-skip">
+              PASAR ↓
+            </div>
+            ${
+              snap.feedbackState === 'timeout'
+                ? '<div class="swipe-stamp stamp-timeout stamped">🔔 ¡TIEMPO!</div>'
+                : ''
+            }
+          </div>
         </div>
       </main>
 
@@ -333,7 +387,16 @@ function renderPlaying(snap: GameSnapshot): void {
     </div>
   `;
 
+  if (snap.feedbackState === 'point') {
+    spawnPointBurst(snap.streak);
+  } else if (snap.feedbackState === 'skip') {
+    spawnSkipBurst();
+  } else if (snap.feedbackState === 'timeout') {
+    spawnTimeoutShock();
+  }
+
   document.getElementById('btn-exit')?.addEventListener('click', () => {
+    soundEngine.playTap();
     engine.exitToHome();
   });
 
@@ -350,13 +413,16 @@ function renderPlaying(snap: GameSnapshot): void {
 function updatePlayingTimers(snap: GameSnapshot): void {
   const roundClock = document.getElementById('hud-round-clock');
   const roundFill = document.getElementById('hud-round-fill');
+  const roundPill = roundClock?.parentElement;
   const wordTimerBox = document.getElementById('word-timer-box');
   const wordTimerVal = document.getElementById('word-timer-val');
   const wordTimerFill = document.getElementById('word-timer-fill');
 
   if (roundClock) {
     roundClock.textContent = formatRoundClock(snap.roundRemainingMs);
-    roundClock.classList.toggle('urgent', snap.roundRemainingMs <= 15_000);
+  }
+  if (roundPill) {
+    roundPill.classList.toggle('urgent', snap.roundRemainingMs <= 15_000);
   }
   if (roundFill) {
     const pct = Math.max(0, Math.min(100, (snap.roundRemainingMs / ROUND_TIME_MS) * 100));
@@ -366,7 +432,15 @@ function updatePlayingTimers(snap: GameSnapshot): void {
   if (snap.feedbackState === 'none') {
     const secs = Math.ceil(snap.wordRemainingMs / 1000);
     const pct = Math.max(0, Math.min(100, (snap.wordRemainingMs / WORD_TIME_MS) * 100));
-    if (wordTimerVal) wordTimerVal.textContent = `${secs}s`;
+    if (wordTimerVal) {
+      wordTimerVal.textContent = `${secs}s`;
+      if (secs !== lastRenderedSecond && secs <= 5 && secs > 0) {
+        wordTimerVal.classList.remove('sec-tick');
+        void wordTimerVal.offsetWidth;
+        wordTimerVal.classList.add('sec-tick');
+      }
+      lastRenderedSecond = secs;
+    }
     if (wordTimerFill) wordTimerFill.style.width = `${pct}%`;
     if (wordTimerBox) wordTimerBox.classList.toggle('urgent', secs <= 5);
   }
@@ -385,6 +459,8 @@ function bindPlaySwipe(): void {
   const card = document.getElementById('word-card');
   const hintTop = document.getElementById('hint-top');
   const hintBottom = document.getElementById('hint-bottom');
+  const stampPoint = document.getElementById('stamp-point');
+  const stampSkip = document.getElementById('stamp-skip');
   if (!stage || !card) return;
 
   detachSwipe = attachVerticalSwipe(stage, {
@@ -392,31 +468,50 @@ function bindPlaySwipe(): void {
     onDrag: (dy, progress, direction) => {
       card.style.transition = 'none';
       const maxDrag = Math.min(220, Math.max(90, Math.round(window.innerHeight * 0.34)));
-      const clampedY = Math.max(-maxDrag, Math.min(maxDrag, dy * 0.78));
-      const scale = 1 - progress * 0.03;
-      card.style.transform = `translate3d(0, ${clampedY}px, 0) scale(${scale})`;
+      const clampedY = Math.max(-maxDrag, Math.min(maxDrag, dy * 0.8));
+      const tilt = direction === 'up' ? -progress * 3.2 : direction === 'down' ? progress * 3.2 : 0;
+      const scale = 1 - progress * 0.025;
+      card.style.transform = `translate3d(0, ${clampedY}px, 0) rotate(${tilt.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
 
       card.classList.toggle('drag-up', direction === 'up');
       card.classList.toggle('drag-down', direction === 'down');
-      hintTop?.classList.toggle('active', direction === 'up' && progress > 0.25);
-      hintBottom?.classList.toggle('active', direction === 'down' && progress > 0.25);
+      stage.classList.toggle('stage-drag-up', direction === 'up' && progress > 0.2);
+      stage.classList.toggle('stage-drag-down', direction === 'down' && progress > 0.2);
+      hintTop?.classList.toggle('active', direction === 'up' && progress > 0.22);
+      hintBottom?.classList.toggle('active', direction === 'down' && progress > 0.22);
+
+      if (stampPoint) {
+        const op = direction === 'up' ? Math.min(1, progress * 1.15) : 0;
+        stampPoint.style.opacity = String(op);
+        stampPoint.style.transform = `translate(-50%, -50%) rotate(-8deg) scale(${(0.72 + op * 0.32).toFixed(2)})`;
+      }
+      if (stampSkip) {
+        const op = direction === 'down' ? Math.min(1, progress * 1.15) : 0;
+        stampSkip.style.opacity = String(op);
+        stampSkip.style.transform = `translate(-50%, -50%) rotate(7deg) scale(${(0.72 + op * 0.32).toFixed(2)})`;
+      }
     },
     onSwipeUp: () => {
       card.style.transition = '';
       card.style.transform = '';
+      stage.classList.remove('stage-drag-up', 'stage-drag-down');
       engine.recordPoint();
     },
     onSwipeDown: () => {
       card.style.transition = '';
       card.style.transform = '';
+      stage.classList.remove('stage-drag-up', 'stage-drag-down');
       engine.recordSkip();
     },
     onCancel: () => {
-      card.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      card.style.transition = 'transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1)';
       card.style.transform = 'translate3d(0, 0, 0)';
       card.classList.remove('drag-up', 'drag-down');
+      stage.classList.remove('stage-drag-up', 'stage-drag-down');
       hintTop?.classList.remove('active');
       hintBottom?.classList.remove('active');
+      if (stampPoint) stampPoint.style.opacity = '0';
+      if (stampSkip) stampSkip.style.opacity = '0';
     }
   });
 }
@@ -429,15 +524,16 @@ function cleanupScoreCounter(): void {
 }
 
 function renderFanfareConfetti(): string {
-  const colors = ['#facc15', '#4ade80', '#38bdf8', '#f472b6', '#fb923c', '#a78bfa'];
-  const pieces = Array.from({ length: 28 }, (_, i) => {
-    const left = ((i * 37) % 96) + 2;
-    const delay = ((i * 73) % 750);
-    const dur = 1700 + ((i * 197) % 1300);
-    const drift = ((i % 2 === 0 ? 1 : -1) * (18 + ((i * 13) % 45)));
-    const rot = 240 + ((i * 67) % 480);
+  const colors = ['#ffd166', '#22ee78', '#38bdf8', '#ff4d6d', '#ff9f1c', '#c084fc'];
+  const pieces = Array.from({ length: 34 }, (_, i) => {
+    const left = ((i * 29) % 96) + 2;
+    const delay = (i * 67) % 800;
+    const dur = 1650 + ((i * 181) % 1300);
+    const drift = (i % 2 === 0 ? 1 : -1) * (18 + ((i * 17) % 52));
+    const rot = 260 + ((i * 71) % 520);
     const color = colors[i % colors.length];
-    return `<span class="confetti-piece" style="left:${left}%;background:${color};--delay:${delay}ms;--dur:${dur}ms;--drift:${drift}px;--rot:${rot}deg;"></span>`;
+    const shape = i % 3 === 0 ? 'confetti-round' : '';
+    return `<span class="confetti-piece ${shape}" style="left:${left}%;background:${color};--delay:${delay}ms;--dur:${dur}ms;--drift:${drift}px;--rot:${rot}deg;"></span>`;
   }).join('');
   return `<div class="fanfare-confetti" aria-hidden="true">${pieces}</div>`;
 }
@@ -478,13 +574,13 @@ function renderResults(snap: GameSnapshot): void {
 
   app.innerHTML = `
     <div class="screen screen-results" style="--cat-color: ${cat.color};">
+      <div class="stage-rays stage-rays-party" aria-hidden="true"></div>
       ${renderFanfareConfetti()}
       <header class="results-header fanfare-header">
-        <div class="fanfare-burst" aria-hidden="true"></div>
-        <div class="fanfare-trophy" aria-hidden="true">🎉</div>
+        <div class="fanfare-trophy" aria-hidden="true">${snap.score >= 5 ? '🏆' : '🎉'}</div>
         <div class="results-cat">${cat.icon} ${escapeHtml(cat.name)}</div>
         <h1 class="fanfare-title">FIN DEL JUEGO</h1>
-        ${snap.isNewRecord && snap.score > 0 ? `<div class="record-banner">🏆 ¡NUEVO RÉCORD!</div>` : ''}
+        ${snap.isNewRecord && snap.score > 0 ? `<div class="record-banner">★ ¡NUEVO RÉCORD! ★</div>` : ''}
       </header>
 
       <section class="score-hero fanfare-card">
@@ -503,7 +599,7 @@ function renderResults(snap: GameSnapshot): void {
             <span class="stat-val">${snap.timeoutCount}</span>
             <span class="stat-lbl">Sin tiempo</span>
           </div>
-          <div class="stat-box">
+          <div class="stat-box stat-best">
             <span class="stat-val">★ ${best}</span>
             <span class="stat-lbl">Récord</span>
           </div>
@@ -511,13 +607,16 @@ function renderResults(snap: GameSnapshot): void {
       </section>
 
       <section class="results-history">
-        <h2>Resumen de palabras (${snap.history.length})</h2>
+        <h2>Cartas jugadas (${snap.history.length})</h2>
         ${historyHtml}
       </section>
 
       <footer class="results-footer">
-        <button type="button" class="btn-primary" id="btn-replay">JUGAR DE NUEVO</button>
-        <button type="button" class="btn-secondary" id="btn-change-cat">CAMBIAR CATEGORÍA</button>
+        <button type="button" class="btn-arcade-play btn-replay" id="btn-replay">
+          <span class="play-gloss" aria-hidden="true"></span>
+          <span>↻ JUGAR DE NUEVO</span>
+        </button>
+        <button type="button" class="btn-arcade-secondary" id="btn-change-cat">CAMBIAR MAZO</button>
       </footer>
     </div>
   `;
@@ -537,6 +636,7 @@ function renderResults(snap: GameSnapshot): void {
       soundEngine.playScoreCountTick(shown);
       if (shown >= snap.score) {
         cleanupScoreCounter();
+        spawnScoreStarburst(scoreEl);
       }
     }, stepMs);
   }
@@ -548,6 +648,7 @@ function renderResults(snap: GameSnapshot): void {
 
   document.getElementById('btn-change-cat')?.addEventListener('click', () => {
     cleanupScoreCounter();
+    soundEngine.playTap();
     engine.exitToHome();
   });
 }

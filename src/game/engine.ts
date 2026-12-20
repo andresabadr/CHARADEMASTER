@@ -21,6 +21,7 @@ export interface GameSnapshot {
   countdownValue: number;
   currentWord: string;
   score: number;
+  streak: number;
   skippedCount: number;
   timeoutCount: number;
   wordRemainingMs: number;
@@ -58,6 +59,7 @@ export class GameEngine {
 
   private currentWord = '';
   private score = 0;
+  private streak = 0;
   private skippedCount = 0;
   private timeoutCount = 0;
   private history: WordHistoryEntry[] = [];
@@ -92,6 +94,7 @@ export class GameEngine {
       countdownValue: this.countdownValue,
       currentWord: this.currentWord,
       score: this.score,
+      streak: this.streak,
       skippedCount: this.skippedCount,
       timeoutCount: this.timeoutCount,
       wordRemainingMs: Math.max(0, Math.min(this.wordRemainingMs, this.roundRemainingMs)),
@@ -118,6 +121,7 @@ export class GameEngine {
     this.deck = shuffleWords(pool);
     this.deckIndex = 0;
     this.score = 0;
+    this.streak = 0;
     this.skippedCount = 0;
     this.timeoutCount = 0;
     this.history = [];
@@ -183,6 +187,7 @@ export class GameEngine {
   public recordPoint(): void {
     if (!this.canSwipe()) return;
     this.score += 1;
+    this.streak += 1;
     this.history.push({ word: this.currentWord, outcome: 'point' });
     this.feedbackState = 'point';
     soundEngine.playPoint();
@@ -193,6 +198,7 @@ export class GameEngine {
 
   public recordSkip(): void {
     if (!this.canSwipe()) return;
+    this.streak = 0;
     this.skippedCount += 1;
     this.history.push({ word: this.currentWord, outcome: 'skip' });
     this.feedbackState = 'skip';
@@ -203,6 +209,7 @@ export class GameEngine {
   }
 
   private handleWordTimeout(): void {
+    this.streak = 0;
     this.timeoutCount += 1;
     this.history.push({ word: this.currentWord, outcome: 'timeout' });
     this.feedbackState = 'timeout';

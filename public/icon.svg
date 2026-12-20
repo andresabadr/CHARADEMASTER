@@ -1,18 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1e1b4b"/>
-      <stop offset="100%" stop-color="#0b0f1e"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#352fb8"/>
+      <stop offset="100%" stop-color="#171259"/>
     </linearGradient>
-    <linearGradient id="acc" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="50%" stop-color="#818cf8"/>
-      <stop offset="100%" stop-color="#f472b6"/>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe680"/>
+      <stop offset="100%" stop-color="#ffb703"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="44" y="44" width="424" height="424" rx="88" fill="none" stroke="url(#acc)" stroke-width="18"/>
-  <path d="M256 112 L308 172 H276 V220 H236 V172 H204 Z" fill="#22c55e"/>
-  <text x="256" y="294" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="96" fill="#ffffff">CM</text>
-  <path d="M256 400 L204 340 H236 V292 H276 V340 H308 Z" fill="#f59e0b"/>
+  <rect x="76" y="102" width="360" height="316" rx="44" fill="#d8d1be" transform="rotate(-4 256 260)"/>
+  <rect x="76" y="92" width="360" height="316" rx="44" fill="#fffdf6" stroke="#ffffff" stroke-width="10"/>
+  <path d="M76 136 Q76 92 120 92 H392 Q436 92 436 136 V164 H76 Z" fill="#ff4d6d"/>
+  <path d="M256 44 L298 92 H272 V124 H240 V92 H214 Z" fill="#1fd660" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+  <text x="256" y="294" text-anchor="middle" font-family="Arial Rounded MT Bold, system-ui, sans-serif" font-weight="900" font-size="126" fill="#171242">CM</text>
+  <rect x="148" y="330" width="216" height="28" rx="14" fill="url(#gold)"/>
+  <path d="M256 468 L214 420 H240 V388 H272 V420 H298 Z" fill="#ff8c1a" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
 </svg>

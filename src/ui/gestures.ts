@@ -6,9 +6,12 @@ export interface SwipeCallbacks {
   onCancel: () => void;
 }
 
-const SWIPE_DISTANCE_PX = 64;
-const FLICK_MIN_DISTANCE_PX = 28;
-const FLICK_VELOCITY_PX_PER_MS = 0.52;
+function getSwipeDistancePx(): number {
+  return Math.min(64, Math.max(40, Math.round(window.innerHeight * 0.12)));
+}
+
+const FLICK_MIN_DISTANCE_PX = 24;
+const FLICK_VELOCITY_PX_PER_MS = 0.48;
 
 export function attachVerticalSwipe(
   surface: HTMLElement,
@@ -56,7 +59,7 @@ export function attachVerticalSwipe(
 
     lastY = e.clientY;
     const dy = lastY - startY;
-    const progress = Math.min(1, Math.abs(dy) / SWIPE_DISTANCE_PX);
+    const progress = Math.min(1, Math.abs(dy) / getSwipeDistancePx());
     const direction = dy < -10 ? 'up' : dy > 10 ? 'down' : 'none';
     callbacks.onDrag(dy, progress, direction);
   };
@@ -83,7 +86,7 @@ export function attachVerticalSwipe(
       return;
     }
 
-    const passedDistance = Math.abs(dy) >= SWIPE_DISTANCE_PX;
+    const passedDistance = Math.abs(dy) >= getSwipeDistancePx();
     const passedFlick = Math.abs(dy) >= FLICK_MIN_DISTANCE_PX && velocity >= FLICK_VELOCITY_PX_PER_MS;
 
     if (passedDistance || passedFlick) {

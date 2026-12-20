@@ -391,7 +391,8 @@ function bindPlaySwipe(): void {
     canInteract: () => engine.canSwipe(),
     onDrag: (dy, progress, direction) => {
       card.style.transition = 'none';
-      const clampedY = Math.max(-220, Math.min(220, dy * 0.78));
+      const maxDrag = Math.min(220, Math.max(90, Math.round(window.innerHeight * 0.34)));
+      const clampedY = Math.max(-maxDrag, Math.min(maxDrag, dy * 0.78));
       const scale = 1 - progress * 0.03;
       card.style.transform = `translate3d(0, ${clampedY}px, 0) scale(${scale})`;
 

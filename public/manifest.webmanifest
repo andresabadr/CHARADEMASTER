@@ -4,6 +4,7 @@
   "description": "Juego móvil de charadas con temporizador de 30s por palabra y rondas de 2 minutos.",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#0b0f1e",
   "theme_color": "#0b0f1e",
   "icons": [

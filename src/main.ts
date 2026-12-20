@@ -12,6 +12,14 @@ import { GameEngine, GameSnapshot, ROUND_TIME_MS, WORD_TIME_MS } from './game/en
 import { soundEngine } from './audio/soundEngine';
 import { attachVerticalSwipe } from './ui/gestures';
 import {
+  attachGyroTilt,
+  isGyroEnabled,
+  isGyroSupported,
+  needsMotionPermissionPrompt,
+  requestMotionPermission,
+  setGyroEnabled
+} from './ui/motion';
+import {
   spawnPointBurst,
   spawnScoreStarburst,
   spawnSkipBurst,
@@ -23,7 +31,9 @@ const app = document.getElementById('app') as HTMLDivElement;
 let selectedCategoryId: string = CATEGORIES[0].id;
 let modalCategoryId: string | null = null;
 let modalError = '';
+let rulesOpen = false;
 let detachSwipe: (() => void) | null = null;
+let detachGyro: (() => void) | null = null;
 let scoreCountTimerId: number | null = null;
 let lastRenderedSecond = -1;
 
@@ -45,8 +55,11 @@ function escapeHtml(text: string): string {
 
 function renderHome(): void {
   cleanupSwipe();
+  cleanupGyro();
   cleanupScoreCounter();
   const muted = soundEngine.isMuted();
+  const gyroOn = isGyroEnabled();
+  const gyroAvail = isGyroSupported();
   const selectedCat = getCategoryById(selectedCategoryId) ?? CATEGORIES[0];
   const selectedCount = getCategoryWords(selectedCat.id).length;
 
@@ -86,7 +99,7 @@ function renderHome(): void {
           <div class="brand-lockup">
             <h1 class="brand-title"><span>CHARADE</span><em>MASTER</em></h1>
             <div class="brand-chips">
-              <span class="chip">⏱ 30s / palabra</span>
+              <span class="chip">⏱ 20s / palabra</span>
               <span class="chip">🏁 2 min</span>
             </div>
           </div>
@@ -99,12 +112,54 @@ function renderHome(): void {
       <section class="rules-strip" aria-label="Controles del juego">
         <div class="rule-pill rule-up">
           <span class="rule-badge">▲</span>
-          <span>Arriba = <strong>+1 Punto</strong></span>
+          <span>Arriba = <strong>Correcto</strong></span>
         </div>
         <div class="rule-pill rule-down">
           <span class="rule-badge">▼</span>
-          <span>Abajo = <strong>Siguiente</strong></span>
+          <span>Abajo = <strong>Pasar</strong></span>
         </div>
+      </section>
+
+      <section class="rules-info-wrap">
+        <button
+          type="button"
+          class="rules-toggle-btn ${rulesOpen ? 'open' : ''}"
+          id="btn-toggle-rules"
+          aria-expanded="${rulesOpen ? 'true' : 'false'}"
+        >
+          <span class="rules-toggle-left">
+            <span class="rules-toggle-icon" aria-hidden="true">ℹ️</span>
+            <span>Reglas, tiempos y cómo jugar</span>
+          </span>
+          <span class="rules-toggle-caret" aria-hidden="true">${rulesOpen ? '▲' : '▼'}</span>
+        </button>
+        ${
+          rulesOpen
+            ? `
+          <div class="rules-drawer" role="region" aria-label="Explicación del juego">
+            <p class="rules-lead">
+              Elige un mazo, muestra el celular a tu equipo (o actúa la palabra) y consigue la mayor cantidad de aciertos antes de que se acabe el tiempo.
+            </p>
+            <ul class="rules-list">
+              <li><strong>⏱ 20 segundos por palabra:</strong> el reloj aparece encima de cada palabra. Al llegar a 0 suena una alarma fuerte y pasa automáticamente a la siguiente.</li>
+              <li><strong>🏁 2 minutos por ronda:</strong> al terminar el tiempo total suena la fanfarria de <em>FIN DEL JUEGO</em> y se suman tus puntos por acierto.</li>
+              <li><strong>👆 Deslizar en pantalla:</strong> desliza hacia arriba para <strong>Correcto (+1 punto)</strong> y hacia abajo para <strong>Pasar</strong>.</li>
+              <li><strong>📳 Giroscopio móvil:</strong> inclina rápidamente el celular <strong>hacia arriba</strong> para <strong>Correcto</strong> e inclínalo rápido <strong>hacia abajo</strong> para <strong>Pasar</strong>.</li>
+            </ul>
+            ${
+              gyroAvail
+                ? `
+              <button type="button" class="gyro-pref-btn ${gyroOn ? 'on' : 'off'}" id="btn-toggle-gyro-home">
+                <span>📳 Giroscopio en móvil: <strong>${gyroOn ? 'ACTIVADO' : 'DESACTIVADO'}</strong></span>
+                <span class="gyro-pill-state">${gyroOn ? 'ON' : 'OFF'}</span>
+              </button>
+            `
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
       </section>
 
       <section class="categories-section">
@@ -166,7 +221,33 @@ function renderHome(): void {
     renderHome();
   });
 
-  document.getElementById('btn-start-game')?.addEventListener('click', () => {
+  document.getElementById('btn-toggle-rules')?.addEventListener('click', () => {
+    soundEngine.unlock();
+    soundEngine.playTap();
+    rulesOpen = !rulesOpen;
+    renderHome();
+  });
+
+  document.getElementById('btn-toggle-gyro-home')?.addEventListener('click', async () => {
+    soundEngine.unlock();
+    soundEngine.playTap();
+    const next = !isGyroEnabled();
+    setGyroEnabled(next);
+    if (next) {
+      await requestMotionPermission();
+    }
+    renderHome();
+  });
+
+  document.getElementById('btn-start-game')?.addEventListener('click', async () => {
+    soundEngine.unlock();
+    if (isGyroEnabled() && isGyroSupported()) {
+      if (needsMotionPermissionPrompt()) {
+        await requestMotionPermission();
+      } else {
+        void requestMotionPermission();
+      }
+    }
     engine.startGame(selectedCat);
   });
 
@@ -266,6 +347,7 @@ function bindModalEvents(categoryId: string): void {
 
 function renderCountdown(snap: GameSnapshot): void {
   cleanupSwipe();
+  cleanupGyro();
   cleanupScoreCounter();
   const cat = snap.category!;
   app.innerHTML = `
@@ -288,6 +370,8 @@ function renderCountdown(snap: GameSnapshot): void {
 function renderPlaying(snap: GameSnapshot): void {
   const cat = snap.category!;
   const muted = soundEngine.isMuted();
+  const gyroAvail = isGyroSupported();
+  const gyroOn = isGyroEnabled();
   const wordSecs = Math.ceil(snap.wordRemainingMs / 1000);
   lastRenderedSecond = wordSecs;
   const wordPct = Math.max(0, Math.min(100, (snap.wordRemainingMs / WORD_TIME_MS) * 100));
@@ -333,6 +417,11 @@ function renderPlaying(snap: GameSnapshot): void {
             <span class="hud-score-val">${snap.score}</span>
             <span class="hud-score-lbl">PTS</span>
           </div>
+          ${
+            gyroAvail
+              ? `<button type="button" class="arcade-icon-btn arcade-icon-sm gyro-hud-btn ${gyroOn ? 'active' : ''}" id="btn-play-gyro" aria-label="${gyroOn ? 'Desactivar giroscopio' : 'Activar giroscopio'}" title="Giroscopio">📳</button>`
+              : ''
+          }
           <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-play-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
             ${muted ? '🔇' : '🔊'}
           </button>
@@ -341,7 +430,7 @@ function renderPlaying(snap: GameSnapshot): void {
 
       <div class="swipe-zone-hint hint-top" id="hint-top">
         <span class="hint-arrow">▲</span>
-        <span>DESLIZA ARRIBA · PUNTO</span>
+        <span>${gyroAvail && gyroOn ? 'ARRIBA O INCLINA ▲ · CORRECTO' : 'DESLIZA ARRIBA · CORRECTO'}</span>
       </div>
 
       <main class="play-arena">
@@ -384,7 +473,7 @@ function renderPlaying(snap: GameSnapshot): void {
       </main>
 
       <div class="swipe-zone-hint hint-bottom" id="hint-bottom">
-        <span>DESLIZA ABAJO · SIGUIENTE</span>
+        <span>${gyroAvail && gyroOn ? 'ABAJO O INCLINA ▼ · PASAR' : 'DESLIZA ABAJO · PASAR'}</span>
         <span class="hint-arrow">▼</span>
       </div>
     </div>
@@ -403,6 +492,22 @@ function renderPlaying(snap: GameSnapshot): void {
     engine.exitToHome();
   });
 
+  document.getElementById('btn-play-gyro')?.addEventListener('click', async () => {
+    soundEngine.unlock();
+    soundEngine.playTap();
+    const next = !isGyroEnabled();
+    setGyroEnabled(next);
+    if (next) {
+      await requestMotionPermission();
+    }
+    const btn = document.getElementById('btn-play-gyro');
+    btn?.classList.toggle('active', next);
+    const topHint = document.getElementById('hint-top')?.querySelector('span:last-child');
+    const botHint = document.getElementById('hint-bottom')?.querySelector('span:first-child');
+    if (topHint) topHint.textContent = next ? 'ARRIBA O INCLINA ▲ · CORRECTO' : 'DESLIZA ARRIBA · CORRECTO';
+    if (botHint) botHint.textContent = next ? 'ABAJO O INCLINA ▼ · PASAR' : 'DESLIZA ABAJO · PASAR';
+  });
+
   document.getElementById('btn-play-mute')?.addEventListener('click', () => {
     soundEngine.unlock();
     soundEngine.toggleMute();
@@ -411,6 +516,7 @@ function renderPlaying(snap: GameSnapshot): void {
   });
 
   bindPlaySwipe();
+  ensurePlayGyro();
 }
 
 function updatePlayingTimers(snap: GameSnapshot): void {
@@ -454,6 +560,22 @@ function cleanupSwipe(): void {
     detachSwipe();
     detachSwipe = null;
   }
+}
+
+function cleanupGyro(): void {
+  if (detachGyro) {
+    detachGyro();
+    detachGyro = null;
+  }
+}
+
+function ensurePlayGyro(): void {
+  if (detachGyro) return;
+  detachGyro = attachGyroTilt({
+    canInteract: () => engine.canSwipe(),
+    onTiltUp: () => engine.recordPoint(),
+    onTiltDown: () => engine.recordSkip()
+  });
 }
 
 function bindPlaySwipe(): void {
@@ -544,6 +666,7 @@ function renderFanfareConfetti(): string {
 
 function renderResults(snap: GameSnapshot): void {
   cleanupSwipe();
+  cleanupGyro();
   cleanupScoreCounter();
   const cat = snap.category!;
   const best = getHighScore(cat.id);

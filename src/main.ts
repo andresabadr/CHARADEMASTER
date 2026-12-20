@@ -191,14 +191,14 @@ function renderHome(): void {
         style="--cat-color: ${cat.color}; --cat-accent: ${cat.accent};"
       >
         ${isSelected ? '<span class="cat-check" aria-hidden="true">✓</span>' : ''}
-        <div class="cat-card-top">
-          <span class="cat-icon-badge" aria-hidden="true">${cat.icon}</span>
-          ${best > 0 ? `<span class="cat-best" title="Récord">★ ${best}</span>` : ''}
-        </div>
         <div class="cat-copy">
           <div class="cat-name">${escapeHtml(cat.name)}</div>
-          <div class="cat-meta">${cat.isMix ? `Todas las categorías · ${count} palabras` : `${count} palabras`}</div>
+          <div class="cat-meta-row">
+            <span class="cat-meta">${cat.isMix ? `Todas · ${count} palabras` : `${count} palabras`}</span>
+            ${best > 0 ? `<span class="cat-best" title="Récord">★ ${best}</span>` : ''}
+          </div>
         </div>
+        <span class="cat-icon-badge" aria-hidden="true">${cat.icon}</span>
       </button>
     `;
   }).join('');

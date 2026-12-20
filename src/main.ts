@@ -1,0 +1,521 @@
+import './styles.css';
+import {
+  CATEGORIES,
+  addCustomWord,
+  getCategoryById,
+  getCategoryWords,
+  getCustomWords,
+  getHighScore,
+  removeCustomWord
+} from './data/categories';
+import { GameEngine, GameSnapshot, ROUND_TIME_MS, WORD_TIME_MS } from './game/engine';
+import { soundEngine } from './audio/soundEngine';
+import { attachVerticalSwipe } from './ui/gestures';
+
+const app = document.getElementById('app') as HTMLDivElement;
+
+let selectedCategoryId: string = CATEGORIES[0].id;
+let modalCategoryId: string | null = null;
+let modalError = '';
+let detachSwipe: (() => void) | null = null;
+
+function formatRoundClock(ms: number): string {
+  const totalSec = Math.ceil(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderHome(): void {
+  cleanupSwipe();
+  const muted = soundEngine.isMuted();
+  const selectedCat = getCategoryById(selectedCategoryId) ?? CATEGORIES[0];
+  const selectedCount = getCategoryWords(selectedCat.id).length;
+
+  const cardsHtml = CATEGORIES.map((cat) => {
+    const isSelected = cat.id === selectedCat.id;
+    const count = getCategoryWords(cat.id).length;
+    const best = getHighScore(cat.id);
+    return `
+      <button
+        type="button"
+        class="cat-card ${isSelected ? 'selected' : ''}"
+        data-cat-id="${cat.id}"
+        style="--cat-color: ${cat.color}; --cat-accent: ${cat.accent};"
+      >
+        <div class="cat-card-top">
+          <span class="cat-icon" aria-hidden="true">${cat.icon}</span>
+          ${best > 0 ? `<span class="cat-best" title="Récord">★ ${best}</span>` : ''}
+        </div>
+        <div class="cat-name">${escapeHtml(cat.name)}</div>
+        <div class="cat-meta">${count} palabras</div>
+      </button>
+    `;
+  }).join('');
+
+  const modalHtml = modalCategoryId ? renderCustomWordsModal(modalCategoryId) : '';
+
+  app.innerHTML = `
+    <div class="screen screen-home">
+      <header class="home-header">
+        <div class="brand">
+          <span class="brand-badge">🎭</span>
+          <div>
+            <h1 class="brand-title">CHARADEMASTER</h1>
+            <p class="brand-sub">20s por palabra · 2 min por ronda</p>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="btn-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
+          ${muted ? '🔇' : '🔊'}
+        </button>
+      </header>
+
+      <section class="rules-strip" aria-label="Controles del juego">
+        <div class="rule-pill rule-up">
+          <span class="rule-arrow">▲</span>
+          <span>Slide arriba = <strong>+1 Punto</strong></span>
+        </div>
+        <div class="rule-pill rule-down">
+          <span class="rule-arrow">▼</span>
+          <span>Slide abajo = <strong>Siguiente</strong></span>
+        </div>
+      </section>
+
+      <section class="categories-section">
+        <div class="section-row">
+          <h2>Elige una categoría</h2>
+          ${
+            !selectedCat.isMix
+              ? `<button type="button" class="text-action-btn" id="btn-open-words">+ Añadir palabras</button>`
+              : ''
+          }
+        </div>
+        <div class="categories-grid" role="listbox" aria-label="Categorías">
+          ${cardsHtml}
+        </div>
+      </section>
+
+      <footer class="home-footer">
+        <button
+          type="button"
+          class="btn-primary btn-play"
+          id="btn-start-game"
+          style="--cat-color: ${selectedCat.color};"
+        >
+          <span>JUGAR ${escapeHtml(selectedCat.name.toUpperCase())}</span>
+          <span class="play-sub">${selectedCount} palabras · 02:00</span>
+        </button>
+      </footer>
+      ${modalHtml}
+    </div>
+  `;
+
+  document.getElementById('btn-mute')?.addEventListener('click', () => {
+    soundEngine.unlock();
+    soundEngine.toggleMute();
+    renderHome();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.cat-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.catId;
+      if (id) {
+        selectedCategoryId = id;
+        renderHome();
+      }
+    });
+  });
+
+  document.getElementById('btn-open-words')?.addEventListener('click', () => {
+    modalCategoryId = selectedCat.id;
+    modalError = '';
+    renderHome();
+  });
+
+  document.getElementById('btn-start-game')?.addEventListener('click', () => {
+    engine.startGame(selectedCat);
+  });
+
+  if (modalCategoryId) {
+    bindModalEvents(modalCategoryId);
+  }
+}
+
+function renderCustomWordsModal(categoryId: string): string {
+  const cat = getCategoryById(categoryId);
+  if (!cat) return '';
+  const custom = getCustomWords(categoryId);
+
+  const listHtml =
+    custom.length === 0
+      ? `<p class="modal-empty">Aún no has añadido palabras personalizadas en ${escapeHtml(cat.name)}.</p>`
+      : `<ul class="custom-words-list">
+          ${custom
+            .map(
+              (w) => `
+            <li class="custom-word-item">
+              <span>${escapeHtml(w)}</span>
+              <button type="button" class="btn-delete-word" data-word="${escapeHtml(w)}" aria-label="Eliminar ${escapeHtml(w)}">✕</button>
+            </li>
+          `
+            )
+            .join('')}
+        </ul>`;
+
+  return `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="Añadir palabras">
+        <div class="modal-header">
+          <h3>${cat.icon} Palabras en ${escapeHtml(cat.name)}</h3>
+          <button type="button" class="icon-btn icon-btn-sm" id="btn-close-modal" aria-label="Cerrar">✕</button>
+        </div>
+        <form class="add-word-form" id="add-word-form">
+          <input
+            type="text"
+            id="input-custom-word"
+            class="word-input"
+            placeholder="Escribe una palabra nueva..."
+            maxlength="48"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-add-submit">Añadir</button>
+        </form>
+        ${modalError ? `<p class="modal-error">${escapeHtml(modalError)}</p>` : ''}
+        <div class="modal-body">${listHtml}</div>
+      </div>
+    </div>
+  `;
+}
+
+function bindModalEvents(categoryId: string): void {
+  const backdrop = document.getElementById('modal-backdrop');
+  const closeBtn = document.getElementById('btn-close-modal');
+  const form = document.getElementById('add-word-form') as HTMLFormElement | null;
+  const input = document.getElementById('input-custom-word') as HTMLInputElement | null;
+
+  const close = () => {
+    modalCategoryId = null;
+    modalError = '';
+    renderHome();
+  };
+
+  closeBtn?.addEventListener('click', close);
+  backdrop?.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+
+  form?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const res = addCustomWord(categoryId, input?.value ?? '');
+    if (!res.ok) {
+      modalError = res.reason ?? 'No se pudo añadir.';
+    } else {
+      modalError = '';
+    }
+    renderHome();
+    document.getElementById('input-custom-word')?.focus();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.btn-delete-word').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = btn.dataset.word;
+      if (w) {
+        removeCustomWord(categoryId, w);
+        renderHome();
+      }
+    });
+  });
+}
+
+function renderCountdown(snap: GameSnapshot): void {
+  cleanupSwipe();
+  const cat = snap.category!;
+  app.innerHTML = `
+    <div class="screen screen-countdown" style="--cat-color: ${cat.color};">
+      <div class="countdown-cat">${cat.icon} ${escapeHtml(cat.name)}</div>
+      <div class="countdown-label">¡PREPÁRATE!</div>
+      <div class="countdown-number" key="${snap.countdownValue}">${snap.countdownValue}</div>
+      <div class="countdown-hints">
+        <span>▲ Arriba: Punto</span>
+        <span>▼ Abajo: Siguiente</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderPlaying(snap: GameSnapshot): void {
+  const cat = snap.category!;
+  const muted = soundEngine.isMuted();
+  const wordSecs = Math.ceil(snap.wordRemainingMs / 1000);
+  const wordPct = Math.max(0, Math.min(100, (snap.wordRemainingMs / WORD_TIME_MS) * 100));
+  const roundPct = Math.max(0, Math.min(100, (snap.roundRemainingMs / ROUND_TIME_MS) * 100));
+  const isUrgent = wordSecs <= 5 && snap.feedbackState === 'none';
+
+  const feedbackBanner =
+    snap.feedbackState === 'point'
+      ? '<div class="feedback-badge badge-point">+1 PUNTO</div>'
+      : snap.feedbackState === 'skip'
+        ? '<div class="feedback-badge badge-skip">SIGUIENTE</div>'
+        : snap.feedbackState === 'timeout'
+          ? '<div class="feedback-badge badge-timeout">🔔 ¡TIEMPO AGOTADO!</div>'
+          : '';
+
+  const cardStateClass =
+    snap.feedbackState === 'point'
+      ? 'card-exit-up'
+      : snap.feedbackState === 'skip'
+        ? 'card-exit-down'
+        : snap.feedbackState === 'timeout'
+          ? 'card-timeout'
+          : '';
+
+  app.innerHTML = `
+    <div class="screen screen-playing state-${snap.feedbackState}" id="play-stage" style="--cat-color: ${cat.color};">
+      <header class="play-hud">
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-exit" aria-label="Salir">✕</button>
+        <div class="hud-center">
+          <div class="hud-round-timer ${snap.roundRemainingMs <= 15_000 ? 'urgent' : ''}" id="hud-round-clock">
+            ${formatRoundClock(snap.roundRemainingMs)}
+          </div>
+          <div class="hud-round-bar">
+            <div class="hud-round-bar-fill" id="hud-round-fill" style="width: ${roundPct}%"></div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-score" aria-label="Puntos">
+            <span class="hud-score-val">${snap.score}</span>
+            <span class="hud-score-lbl">PTS</span>
+          </div>
+          <button type="button" class="icon-btn icon-btn-sm" id="btn-play-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
+            ${muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+      </header>
+
+      <div class="swipe-zone-hint hint-top" id="hint-top">
+        <span class="hint-arrow">▲</span>
+        <span>DESLIZA ARRIBA · PUNTO</span>
+      </div>
+
+      <main class="play-arena">
+        <div class="word-card ${cardStateClass}" id="word-card">
+          <div class="word-timer-box ${isUrgent ? 'urgent' : ''}" id="word-timer-box">
+            <div class="word-timer-row">
+              <span class="word-timer-label">TIEMPO</span>
+              <span class="word-timer-value" id="word-timer-val">${wordSecs}s</span>
+            </div>
+            <div class="word-timer-track">
+              <div class="word-timer-fill" id="word-timer-fill" style="width: ${wordPct}%"></div>
+            </div>
+          </div>
+
+          <div class="word-category-tag">${cat.icon} ${escapeHtml(cat.name)}</div>
+          <div class="word-text">${escapeHtml(snap.currentWord)}</div>
+          ${feedbackBanner}
+        </div>
+      </main>
+
+      <div class="swipe-zone-hint hint-bottom" id="hint-bottom">
+        <span>DESLIZA ABAJO · SIGUIENTE</span>
+        <span class="hint-arrow">▼</span>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-exit')?.addEventListener('click', () => {
+    engine.exitToHome();
+  });
+
+  document.getElementById('btn-play-mute')?.addEventListener('click', () => {
+    soundEngine.unlock();
+    soundEngine.toggleMute();
+    const btn = document.getElementById('btn-play-mute');
+    if (btn) btn.textContent = soundEngine.isMuted() ? '🔇' : '🔊';
+  });
+
+  bindPlaySwipe();
+}
+
+function updatePlayingTimers(snap: GameSnapshot): void {
+  const roundClock = document.getElementById('hud-round-clock');
+  const roundFill = document.getElementById('hud-round-fill');
+  const wordTimerBox = document.getElementById('word-timer-box');
+  const wordTimerVal = document.getElementById('word-timer-val');
+  const wordTimerFill = document.getElementById('word-timer-fill');
+
+  if (roundClock) {
+    roundClock.textContent = formatRoundClock(snap.roundRemainingMs);
+    roundClock.classList.toggle('urgent', snap.roundRemainingMs <= 15_000);
+  }
+  if (roundFill) {
+    const pct = Math.max(0, Math.min(100, (snap.roundRemainingMs / ROUND_TIME_MS) * 100));
+    roundFill.style.width = `${pct}%`;
+  }
+
+  if (snap.feedbackState === 'none') {
+    const secs = Math.ceil(snap.wordRemainingMs / 1000);
+    const pct = Math.max(0, Math.min(100, (snap.wordRemainingMs / WORD_TIME_MS) * 100));
+    if (wordTimerVal) wordTimerVal.textContent = `${secs}s`;
+    if (wordTimerFill) wordTimerFill.style.width = `${pct}%`;
+    if (wordTimerBox) wordTimerBox.classList.toggle('urgent', secs <= 5);
+  }
+}
+
+function cleanupSwipe(): void {
+  if (detachSwipe) {
+    detachSwipe();
+    detachSwipe = null;
+  }
+}
+
+function bindPlaySwipe(): void {
+  cleanupSwipe();
+  const stage = document.getElementById('play-stage');
+  const card = document.getElementById('word-card');
+  const hintTop = document.getElementById('hint-top');
+  const hintBottom = document.getElementById('hint-bottom');
+  if (!stage || !card) return;
+
+  detachSwipe = attachVerticalSwipe(stage, {
+    canInteract: () => engine.canSwipe(),
+    onDrag: (dy, progress, direction) => {
+      card.style.transition = 'none';
+      const clampedY = Math.max(-220, Math.min(220, dy * 0.78));
+      const scale = 1 - progress * 0.03;
+      card.style.transform = `translate3d(0, ${clampedY}px, 0) scale(${scale})`;
+
+      card.classList.toggle('drag-up', direction === 'up');
+      card.classList.toggle('drag-down', direction === 'down');
+      hintTop?.classList.toggle('active', direction === 'up' && progress > 0.25);
+      hintBottom?.classList.toggle('active', direction === 'down' && progress > 0.25);
+    },
+    onSwipeUp: () => {
+      card.style.transition = '';
+      card.style.transform = '';
+      engine.recordPoint();
+    },
+    onSwipeDown: () => {
+      card.style.transition = '';
+      card.style.transform = '';
+      engine.recordSkip();
+    },
+    onCancel: () => {
+      card.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      card.style.transform = 'translate3d(0, 0, 0)';
+      card.classList.remove('drag-up', 'drag-down');
+      hintTop?.classList.remove('active');
+      hintBottom?.classList.remove('active');
+    }
+  });
+}
+
+function renderResults(snap: GameSnapshot): void {
+  cleanupSwipe();
+  const cat = snap.category!;
+  const best = getHighScore(cat.id);
+
+  const historyHtml =
+    snap.history.length === 0
+      ? `<p class="results-empty">No se completó ninguna palabra en esta ronda.</p>`
+      : `<ul class="results-list">
+          ${snap.history
+            .map((item) => {
+              const cls =
+                item.outcome === 'point'
+                  ? 'res-point'
+                  : item.outcome === 'skip'
+                    ? 'res-skip'
+                    : 'res-timeout';
+              const badge =
+                item.outcome === 'point'
+                  ? '✓ Punto'
+                  : item.outcome === 'skip'
+                    ? '↓ Pasada'
+                    : '⏱ Tiempo';
+              return `
+                <li class="results-item ${cls}">
+                  <span class="results-word">${escapeHtml(item.word)}</span>
+                  <span class="results-tag">${badge}</span>
+                </li>
+              `;
+            })
+            .join('')}
+        </ul>`;
+
+  app.innerHTML = `
+    <div class="screen screen-results" style="--cat-color: ${cat.color};">
+      <header class="results-header">
+        <div class="results-cat">${cat.icon} ${escapeHtml(cat.name)}</div>
+        <h1>¡TIEMPO CUMPLIDO!</h1>
+        ${snap.isNewRecord && snap.score > 0 ? `<div class="record-banner">🏆 ¡NUEVO RÉCORD!</div>` : ''}
+      </header>
+
+      <section class="score-hero">
+        <div class="score-big">${snap.score}</div>
+        <div class="score-caption">${snap.score === 1 ? 'PALABRA ADIVINADA' : 'PALABRAS ADIVINADAS'}</div>
+        <div class="score-stats">
+          <div class="stat-box">
+            <span class="stat-val">${snap.skippedCount}</span>
+            <span class="stat-lbl">Pasadas</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val">${snap.timeoutCount}</span>
+            <span class="stat-lbl">Sin tiempo</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val">★ ${best}</span>
+            <span class="stat-lbl">Récord</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="results-history">
+        <h2>Resumen de palabras (${snap.history.length})</h2>
+        ${historyHtml}
+      </section>
+
+      <footer class="results-footer">
+        <button type="button" class="btn-primary" id="btn-replay">JUGAR DE NUEVO</button>
+        <button type="button" class="btn-secondary" id="btn-change-cat">CAMBIAR CATEGORÍA</button>
+      </footer>
+    </div>
+  `;
+
+  document.getElementById('btn-replay')?.addEventListener('click', () => {
+    engine.startGame(cat);
+  });
+
+  document.getElementById('btn-change-cat')?.addEventListener('click', () => {
+    engine.exitToHome();
+  });
+}
+
+function render(snap: GameSnapshot): void {
+  switch (snap.screen) {
+    case 'home':
+      renderHome();
+      break;
+    case 'countdown':
+      renderCountdown(snap);
+      break;
+    case 'playing':
+      renderPlaying(snap);
+      break;
+    case 'results':
+      renderResults(snap);
+      break;
+  }
+}
+
+const engine = new GameEngine(render, updatePlayingTimers);
+
+render(engine.getSnapshot());

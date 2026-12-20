@@ -127,6 +127,22 @@ function buildRoundEndFanfareUrl(): string {
   return URL.createObjectURL(encodeWavFromSamples(samples, sampleRate));
 }
 
+const VOLUME_KEY = 'charademaster_volume_v1';
+
+function loadSavedVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null) return 1;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.max(0, Math.min(1, parsed));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 1;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -135,22 +151,60 @@ class SoundEngine {
   private roundAlarmEl: HTMLAudioElement | null = null;
   private audioElementsInitialized = false;
   private alarmElementsPrimed = false;
-  private muted = false;
+  private volume = loadSavedVolume();
+  private lastNonZeroVolume = this.volume > 0.01 ? this.volume : 1;
+
+  public getVolume(): number {
+    return this.volume;
+  }
 
   public isMuted(): boolean {
-    return this.muted;
+    return this.volume <= 0.001;
+  }
+
+  public setVolume(next: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 1));
+    this.volume = clamped;
+    if (clamped > 0.01) {
+      this.lastNonZeroVolume = clamped;
+    }
+    try {
+      localStorage.setItem(VOLUME_KEY, clamped.toFixed(2));
+    } catch {
+      // Ignore storage errors
+    }
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(clamped, this.ctx.currentTime);
+    }
+    if (this.wordAlarmEl) {
+      this.wordAlarmEl.muted = clamped <= 0.001;
+      try {
+        this.wordAlarmEl.volume = clamped;
+      } catch {
+        // Read-only on iOS Safari
+      }
+    }
+    if (this.roundAlarmEl) {
+      this.roundAlarmEl.muted = clamped <= 0.001;
+      try {
+        this.roundAlarmEl.volume = clamped;
+      } catch {
+        // Read-only on iOS Safari
+      }
+    }
   }
 
   public setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : 1, this.ctx.currentTime);
+    if (muted) {
+      this.setVolume(0);
+    } else {
+      this.setVolume(this.lastNonZeroVolume > 0.05 ? this.lastNonZeroVolume : 1);
     }
   }
 
   public toggleMute(): boolean {
-    this.setMuted(!this.muted);
-    return this.muted;
+    this.setMuted(!this.isMuted());
+    return this.isMuted();
   }
 
   private ensureContext(): AudioContext | null {
@@ -167,7 +221,7 @@ class SoundEngine {
     this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1, this.ctx.currentTime);
+    this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
 
     this.compressor.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
@@ -240,7 +294,7 @@ class SoundEngine {
   }
 
   public playTap(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -263,7 +317,7 @@ class SoundEngine {
   }
 
   public playCountdownTick(finalGo = false): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -285,7 +339,7 @@ class SoundEngine {
   }
 
   public playUrgentTick(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -307,7 +361,7 @@ class SoundEngine {
   }
 
   public playPoint(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -333,7 +387,7 @@ class SoundEngine {
   }
 
   public playSkip(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -390,7 +444,7 @@ class SoundEngine {
   }
 
   public playScoreCountTick(step: number): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -449,54 +503,49 @@ class SoundEngine {
     }
   }
 
+  private tryPlayElementAtVolume(el: HTMLAudioElement | null, synthFallback: () => void): void {
+    const vol = this.volume;
+    if (vol <= 0.001) return;
+
+    if (el) {
+      try {
+        el.muted = false;
+        el.volume = vol;
+        // On iOS Safari, HTMLAudioElement.volume is read-only (stays 1).
+        // When user lowered in-app volume below ~95%, route through Web Audio GainNode instead.
+        const elementHonorsVolume = vol >= 0.95 || Math.abs(el.volume - vol) < 0.05;
+        if (elementHonorsVolume) {
+          el.currentTime = 0;
+          const p = el.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => synthFallback());
+            return;
+          }
+          return;
+        }
+      } catch {
+        // Fallback to Web Audio synthesizer
+      }
+    }
+    synthFallback();
+  }
+
   /**
    * Loud unmistakable alarm when the 20-second word timer reaches 0.
    */
   public playWordTimeoutAlarm(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     this.ensureAlarmElements();
-
-    if (this.wordAlarmEl) {
-      try {
-        this.wordAlarmEl.muted = false;
-        this.wordAlarmEl.volume = 1;
-        this.wordAlarmEl.currentTime = 0;
-        const p = this.wordAlarmEl.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => this.playSynthWordAlarm());
-          return;
-        }
-        return;
-      } catch {
-        // Fallback below
-      }
-    }
-    this.playSynthWordAlarm();
+    this.tryPlayElementAtVolume(this.wordAlarmEl, () => this.playSynthWordAlarm());
   }
 
   /**
    * Celebratory fanfare when the 2-minute round finishes.
    */
   public playRoundEndAlarm(): void {
-    if (this.muted) return;
+    if (this.isMuted()) return;
     this.ensureAlarmElements();
-
-    if (this.roundAlarmEl) {
-      try {
-        this.roundAlarmEl.muted = false;
-        this.roundAlarmEl.volume = 1;
-        this.roundAlarmEl.currentTime = 0;
-        const p = this.roundAlarmEl.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => this.playSynthRoundEndFanfare());
-          return;
-        }
-        return;
-      } catch {
-        // Fallback below
-      }
-    }
-    this.playSynthRoundEndFanfare();
+    this.tryPlayElementAtVolume(this.roundAlarmEl, () => this.playSynthRoundEndFanfare());
   }
 }
 

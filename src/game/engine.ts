@@ -70,6 +70,7 @@ export class GameEngine {
   private wordRemainingMs = WORD_TIME_MS;
   private roundRemainingMs = ROUND_TIME_MS;
   private lastUrgentSecond = -1;
+  private lastRoundUrgentSecond = -1;
 
   private feedbackState: 'none' | 'point' | 'skip' | 'timeout' = 'none';
   private transitionTimerId: number | null = null;
@@ -130,6 +131,7 @@ export class GameEngine {
     this.wordRemainingMs = WORD_TIME_MS;
     this.roundRemainingMs = ROUND_TIME_MS;
     this.lastUrgentSecond = -1;
+    this.lastRoundUrgentSecond = -1;
 
     this.screen = 'countdown';
     this.countdownValue = COUNTDOWN_SECONDS;
@@ -191,7 +193,7 @@ export class GameEngine {
     this.history.push({ word: this.currentWord, outcome: 'point' });
     this.feedbackState = 'point';
     soundEngine.playPoint();
-    vibrateDevice(45);
+    vibrateDevice([45, 35, 75]);
     this.onChange(this.getSnapshot());
     this.scheduleNextWord(SWIPE_TRANSITION_MS);
   }
@@ -203,7 +205,7 @@ export class GameEngine {
     this.history.push({ word: this.currentWord, outcome: 'skip' });
     this.feedbackState = 'skip';
     soundEngine.playSkip();
-    vibrateDevice(25);
+    vibrateDevice([80, 45, 55]);
     this.onChange(this.getSnapshot());
     this.scheduleNextWord(SWIPE_TRANSITION_MS);
   }
@@ -250,6 +252,16 @@ export class GameEngine {
         return;
       }
 
+      // Final 10 seconds of the round: haptic heartbeat every second (+ urgent tick)
+      const roundSecCeil = Math.ceil(this.roundRemainingMs / 1000);
+      let playedTickThisFrame = false;
+      if (roundSecCeil <= 10 && roundSecCeil >= 1 && roundSecCeil !== this.lastRoundUrgentSecond) {
+        this.lastRoundUrgentSecond = roundSecCeil;
+        vibrateDevice(roundSecCeil <= 3 ? [85, 40, 85] : 65);
+        soundEngine.playUrgentTick();
+        playedTickThisFrame = true;
+      }
+
       if (this.feedbackState === 'none') {
         this.wordRemainingMs = Math.max(0, this.wordEndAt - now);
         const effectiveWordMs = Math.min(this.wordRemainingMs, this.roundRemainingMs);
@@ -257,7 +269,9 @@ export class GameEngine {
 
         if (secCeil <= 5 && secCeil >= 1 && secCeil !== this.lastUrgentSecond) {
           this.lastUrgentSecond = secCeil;
-          soundEngine.playUrgentTick();
+          if (!playedTickThisFrame) {
+            soundEngine.playUrgentTick();
+          }
         }
 
         if (this.wordRemainingMs <= 0) {
@@ -285,7 +299,7 @@ export class GameEngine {
     }
 
     soundEngine.playRoundEndAlarm();
-    vibrateDevice([250, 80, 400]);
+    vibrateDevice([120, 60, 120, 60, 320]);
     this.onChange(this.getSnapshot());
   }
 

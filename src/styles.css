@@ -147,6 +147,99 @@ input {
     0 1px 0 #181363;
 }
 
+.arcade-icon-btn.vol-open {
+  border-color: var(--gold);
+  background: #4b45cf;
+}
+
+/* Volume Popover Control */
+.volume-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  z-index: 30;
+}
+
+.volume-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 224px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--card-paper);
+  color: var(--ink);
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 6px 0 var(--card-edge),
+    0 14px 30px rgba(10, 7, 42, 0.55);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  z-index: 50;
+  animation: drawerDrop 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.volume-popover[hidden] {
+  display: none;
+}
+
+.vol-mute-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ece8fa;
+  border: 2px solid #d5cef0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.vol-slider {
+  flex: 1;
+  min-width: 0;
+  height: 10px;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background: #d5cef0;
+  outline: none;
+  accent-color: #2c279e;
+  cursor: pointer;
+}
+
+.vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(16, 12, 69, 0.4);
+}
+
+.vol-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(16, 12, 69, 0.4);
+}
+
+.vol-pct {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .btn-arcade-play {
   position: relative;
   overflow: hidden;
@@ -239,6 +332,8 @@ input {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 10px;
+  position: relative;
+  z-index: 20;
 }
 
 .brand {
@@ -977,6 +1072,8 @@ input {
   align-items: center;
   row-gap: 8px;
   column-gap: 10px;
+  position: relative;
+  z-index: 20;
 }
 
 .play-hud > #btn-exit {

@@ -33,9 +33,9 @@ export function attachVerticalSwipe(
     if (!e.isPrimary || activePointerId !== null) return;
     if (!callbacks.canInteract()) return;
 
-    // Ignore clicks on buttons inside the stage
+    // Ignore clicks on buttons or volume controls inside the stage
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button')) return;
+    if (target?.closest('button, input, .volume-popover')) return;
 
     activePointerId = e.pointerId;
     startY = e.clientY;

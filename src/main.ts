@@ -34,8 +34,123 @@ let modalError = '';
 let rulesOpen = false;
 let detachSwipe: (() => void) | null = null;
 let detachGyro: (() => void) | null = null;
+let detachVolOutside: (() => void) | null = null;
 let scoreCountTimerId: number | null = null;
 let lastRenderedSecond = -1;
+
+function getVolumeIcon(vol: number): string {
+  if (vol <= 0.001) return '🔇';
+  if (vol < 0.4) return '🔈';
+  if (vol < 0.75) return '🔉';
+  return '🔊';
+}
+
+function renderVolumeControlHtml(prefix: string, small = false): string {
+  const vol = soundEngine.getVolume();
+  const pct = Math.round(vol * 100);
+  const icon = getVolumeIcon(vol);
+  return `
+    <div class="volume-control" id="${prefix}-vol-wrap">
+      <button
+        type="button"
+        class="arcade-icon-btn ${small ? 'arcade-icon-sm' : ''}"
+        id="${prefix}-vol-btn"
+        aria-label="Control de volumen (${pct}%)"
+        aria-expanded="false"
+      >${icon}</button>
+      <div class="volume-popover" id="${prefix}-vol-pop" hidden>
+        <button
+          type="button"
+          class="vol-mute-btn"
+          id="${prefix}-vol-mute"
+          aria-label="${pct === 0 ? 'Activar sonido' : 'Silenciar'}"
+        >${icon}</button>
+        <input
+          type="range"
+          class="vol-slider"
+          id="${prefix}-vol-range"
+          min="0"
+          max="100"
+          step="5"
+          value="${pct}"
+          aria-label="Volumen"
+        />
+        <span class="vol-pct" id="${prefix}-vol-pct">${pct}%</span>
+      </div>
+    </div>
+  `;
+}
+
+function cleanupVolumeControl(): void {
+  if (detachVolOutside) {
+    detachVolOutside();
+    detachVolOutside = null;
+  }
+}
+
+function bindVolumeControl(prefix: string): void {
+  cleanupVolumeControl();
+  const wrap = document.getElementById(`${prefix}-vol-wrap`);
+  const btn = document.getElementById(`${prefix}-vol-btn`);
+  const pop = document.getElementById(`${prefix}-vol-pop`);
+  const muteBtn = document.getElementById(`${prefix}-vol-mute`);
+  const range = document.getElementById(`${prefix}-vol-range`) as HTMLInputElement | null;
+  const pctEl = document.getElementById(`${prefix}-vol-pct`);
+  if (!wrap || !btn || !pop || !muteBtn || !range || !pctEl) return;
+
+  const syncUi = () => {
+    const vol = soundEngine.getVolume();
+    const pct = Math.round(vol * 100);
+    const icon = getVolumeIcon(vol);
+    btn.textContent = icon;
+    btn.setAttribute('aria-label', `Control de volumen (${pct}%)`);
+    muteBtn.textContent = icon;
+    muteBtn.setAttribute('aria-label', pct === 0 ? 'Activar sonido' : 'Silenciar');
+    range.value = String(pct);
+    pctEl.textContent = `${pct}%`;
+  };
+
+  const setOpen = (open: boolean) => {
+    pop.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('vol-open', open);
+  };
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundEngine.unlock();
+    const nextOpen = pop.hidden;
+    setOpen(nextOpen);
+    if (nextOpen) soundEngine.playTap();
+  });
+
+  muteBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundEngine.unlock();
+    soundEngine.toggleMute();
+    syncUi();
+    if (!soundEngine.isMuted()) soundEngine.playTap();
+  });
+
+  range.addEventListener('input', () => {
+    soundEngine.unlock();
+    soundEngine.setVolume(Number(range.value) / 100);
+    syncUi();
+  });
+
+  range.addEventListener('change', () => {
+    soundEngine.unlock();
+    soundEngine.playTap();
+  });
+
+  const onOutside = (e: PointerEvent) => {
+    if (!pop.hidden && !wrap.contains(e.target as Node)) {
+      setOpen(false);
+    }
+  };
+  document.addEventListener('pointerdown', onOutside);
+  detachVolOutside = () => document.removeEventListener('pointerdown', onOutside);
+}
 
 function formatRoundClock(ms: number): string {
   const totalSec = Math.ceil(ms / 1000);
@@ -57,7 +172,7 @@ function renderHome(): void {
   cleanupSwipe();
   cleanupGyro();
   cleanupScoreCounter();
-  const muted = soundEngine.isMuted();
+  cleanupVolumeControl();
   const gyroOn = isGyroEnabled();
   const gyroAvail = isGyroSupported();
   const selectedCat = getCategoryById(selectedCategoryId) ?? CATEGORIES[0];
@@ -104,9 +219,7 @@ function renderHome(): void {
             </div>
           </div>
         </div>
-        <button type="button" class="arcade-icon-btn" id="btn-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
-          ${muted ? '🔇' : '🔊'}
-        </button>
+        ${renderVolumeControlHtml('home', false)}
       </header>
 
       <section class="rules-strip" aria-label="Controles del juego">
@@ -194,12 +307,7 @@ function renderHome(): void {
     </div>
   `;
 
-  document.getElementById('btn-mute')?.addEventListener('click', () => {
-    soundEngine.unlock();
-    soundEngine.toggleMute();
-    soundEngine.playTap();
-    renderHome();
-  });
+  bindVolumeControl('home');
 
   document.querySelectorAll<HTMLButtonElement>('.cat-card').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -349,6 +457,7 @@ function renderCountdown(snap: GameSnapshot): void {
   cleanupSwipe();
   cleanupGyro();
   cleanupScoreCounter();
+  cleanupVolumeControl();
   const cat = snap.category!;
   app.innerHTML = `
     <div class="screen screen-countdown" style="--cat-color: ${cat.color};">
@@ -368,8 +477,8 @@ function renderCountdown(snap: GameSnapshot): void {
 }
 
 function renderPlaying(snap: GameSnapshot): void {
+  cleanupVolumeControl();
   const cat = snap.category!;
-  const muted = soundEngine.isMuted();
   const gyroAvail = isGyroSupported();
   const gyroOn = isGyroEnabled();
   const wordSecs = Math.ceil(snap.wordRemainingMs / 1000);
@@ -402,7 +511,7 @@ function renderPlaying(snap: GameSnapshot): void {
         <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-exit" aria-label="Salir">✕</button>
 
         <div class="hud-center">
-          <div class="hud-clock-pill ${snap.roundRemainingMs <= 15_000 ? 'urgent' : ''}">
+          <div class="hud-clock-pill ${snap.roundRemainingMs <= 10_000 ? 'urgent' : ''}">
             <span class="hud-clock-icon" aria-hidden="true">⏱</span>
             <span class="hud-round-timer" id="hud-round-clock">${formatRoundClock(snap.roundRemainingMs)}</span>
           </div>
@@ -422,9 +531,7 @@ function renderPlaying(snap: GameSnapshot): void {
               ? `<button type="button" class="arcade-icon-btn arcade-icon-sm gyro-hud-btn ${gyroOn ? 'active' : ''}" id="btn-play-gyro" aria-label="${gyroOn ? 'Desactivar giroscopio' : 'Activar giroscopio'}" title="Giroscopio">📳</button>`
               : ''
           }
-          <button type="button" class="arcade-icon-btn arcade-icon-sm" id="btn-play-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
-            ${muted ? '🔇' : '🔊'}
-          </button>
+          ${renderVolumeControlHtml('play', true)}
         </div>
       </header>
 
@@ -508,12 +615,7 @@ function renderPlaying(snap: GameSnapshot): void {
     if (botHint) botHint.textContent = next ? 'ABAJO O INCLINA ▼ · PASAR' : 'DESLIZA ABAJO · PASAR';
   });
 
-  document.getElementById('btn-play-mute')?.addEventListener('click', () => {
-    soundEngine.unlock();
-    soundEngine.toggleMute();
-    const btn = document.getElementById('btn-play-mute');
-    if (btn) btn.textContent = soundEngine.isMuted() ? '🔇' : '🔊';
-  });
+  bindVolumeControl('play');
 
   bindPlaySwipe();
   ensurePlayGyro();
@@ -531,7 +633,7 @@ function updatePlayingTimers(snap: GameSnapshot): void {
     roundClock.textContent = formatRoundClock(snap.roundRemainingMs);
   }
   if (roundPill) {
-    roundPill.classList.toggle('urgent', snap.roundRemainingMs <= 15_000);
+    roundPill.classList.toggle('urgent', snap.roundRemainingMs <= 10_000);
   }
   if (roundFill) {
     const pct = Math.max(0, Math.min(100, (snap.roundRemainingMs / ROUND_TIME_MS) * 100));
@@ -668,6 +770,7 @@ function renderResults(snap: GameSnapshot): void {
   cleanupSwipe();
   cleanupGyro();
   cleanupScoreCounter();
+  cleanupVolumeControl();
   const cat = snap.category!;
   const best = getHighScore(cat.id);
 

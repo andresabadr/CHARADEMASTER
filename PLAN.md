@@ -4,7 +4,7 @@
 Juego web de charadas optimizado para dispositivos móviles (**Android** y **iPhone/iOS**) accesible directamente desde el navegador sin instalación obligatoria (compatible con PWA / pantalla de inicio).
 
 ## 2. Reglas del Juego
-- **Categorías**: Selección entre múltiples categorías temáticas (`COMBINADOS`, `Películas`, `Artistas Famosos`, `Cosas de la Casa`, `Marcas de Ropa`, `Partes del Cuerpo`, `Animales`, `Deportes`, `Comidas y Bebidas` y `Profesiones`) con vocabulario de conocimiento general latino y posibilidad de añadir palabras personalizadas (guardadas en `localStorage`).
+- **Categorías**: Selección entre múltiples categorías temáticas (`COMBINADOS`, `Películas`, `Artistas Famosos`, `Cosas de la Casa`, `Marcas de Ropa`, `Partes del Cuerpo`, `Animales`, `Deportes`, `Comidas y Bebidas`, `Oficios (Trabajos)`, `Oficina` y `Dibujos Animados`) con vocabulario de conocimiento general latino y posibilidad de añadir palabras personalizadas (guardadas en `localStorage`).
 - **Temporizador por palabra**: **30 segundos** visibles directamente encima de la palabra activa, con barra de progreso y alerta visual en los últimos 5 segundos.
 - **Alarma de tiempo agotado**: Al llegar a `0s`, suena una **alarma fuerte** generada con Web Audio API (desbloqueada al iniciar para compatibilidad estricta con iOS Safari y Android Chrome) y el juego avanza automáticamente a la siguiente palabra.
 - **Controles táctiles (Swipe)**:

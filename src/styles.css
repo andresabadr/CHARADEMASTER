@@ -78,7 +78,7 @@ input {
     transparent 14deg 28deg
   );
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   animation: slowSpin 42s linear infinite;
 }
 
@@ -106,16 +106,7 @@ input {
   padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
     calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   position: relative;
-  z-index: 1;
-}
-
-.screen > * {
-  position: relative;
-  z-index: 2;
-}
-
-.screen > .stage-rays {
-  z-index: 0;
+  isolation: isolate;
 }
 
 /* ================= CHUNKY ARCADE BUTTONS ================= */
@@ -124,6 +115,7 @@ input {
   height: 46px;
   border-radius: 15px;
   background: #3d37b8;
+  color: #ffffff;
   border: 2px solid rgba(255, 255, 255, 0.28);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.3),
@@ -407,13 +399,20 @@ input {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 11px;
-  padding: 4px 3px 14px;
+  padding: 10px 6px 16px 4px;
   align-content: start;
+}
+
+.categories-grid::-webkit-scrollbar,
+.results-list::-webkit-scrollbar,
+.modal-body::-webkit-scrollbar {
+  display: none;
 }
 
 /* Saturated tactile game tiles */
@@ -949,6 +948,7 @@ input {
 
 .hint-top {
   color: #86efac;
+  margin-top: 10px;
 }
 
 .hint-top.active {
@@ -991,8 +991,8 @@ input {
 .deck-stack {
   position: relative;
   width: 100%;
-  min-height: min(410px, 56vh);
-  min-height: min(410px, 56dvh);
+  height: 100%;
+  max-height: 440px;
   display: flex;
 }
 
@@ -1008,13 +1008,13 @@ input {
 
 .deck-under-2 {
   background: #cfc8b4;
-  transform: translate3d(0, 14px, 0) scale(0.92) rotate(2.4deg);
+  transform: translate3d(0, 22px, 0) scale(0.91) rotate(2.6deg);
   opacity: 0.85;
 }
 
 .deck-under-1 {
   background: #f3efe2;
-  transform: translate3d(0, 8px, 0) scale(0.96) rotate(-2deg);
+  transform: translate3d(0, 12px, 0) scale(0.955) rotate(-2.1deg);
   box-shadow: 0 10px 25px rgba(10, 7, 42, 0.38);
 }
 
@@ -1045,9 +1045,9 @@ input {
 }
 
 .card-ribbon {
-  width: calc(100% + 40px);
+  align-self: stretch;
+  margin: 0 -20px 14px;
   padding: 11px 18px;
-  margin-bottom: 16px;
   background: var(--cat-color);
   color: #ffffff;
   font-family: var(--font-display);
@@ -1180,7 +1180,7 @@ input {
 
 .word-text {
   font-family: var(--font-display);
-  font-size: clamp(2.25rem, 10.2vw, 4.1rem);
+  font-size: clamp(2.65rem, 11.5vw, 4.6rem);
   font-weight: 700;
   line-height: 1.06;
   letter-spacing: -0.01em;
@@ -1470,6 +1470,7 @@ input {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   list-style: none;
@@ -1716,6 +1717,7 @@ input {
   /* Playing in landscape */
   .screen-playing {
     max-width: 100%;
+    gap: 6px;
     padding: calc(7px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
       calc(8px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
   }
@@ -1736,25 +1738,24 @@ input {
   .swipe-zone-hint {
     padding: 3px 12px;
     font-size: 0.7rem;
+    margin-top: 0;
   }
 
   .play-arena {
-    padding: 5px 8px;
+    padding: 2px 8px 10px;
   }
 
   .deck-stack {
-    min-height: 0;
     height: 100%;
-    max-height: 67vh;
-    max-height: 67dvh;
+    max-height: 100%;
   }
 
   .deck-under-2 {
-    transform: translate3d(0, 9px, 0) scale(0.94) rotate(1.6deg);
+    transform: translate3d(0, 12px, 0) scale(0.94) rotate(1.6deg);
   }
 
   .deck-under-1 {
-    transform: translate3d(0, 5px, 0) scale(0.97) rotate(-1.3deg);
+    transform: translate3d(0, 6px, 0) scale(0.97) rotate(-1.3deg);
   }
 
   .word-card {
@@ -1766,9 +1767,8 @@ input {
   }
 
   .card-ribbon {
-    width: calc(100% + 44px);
+    margin: 0 -22px 8px;
     padding: 6px 14px;
-    margin-bottom: 8px;
     font-size: 0.82rem;
   }
 
@@ -1792,8 +1792,8 @@ input {
   }
 
   .word-text {
-    font-size: clamp(2rem, 12vh, 4.2rem);
-    font-size: clamp(2rem, 12dvh, 4.2rem);
+    font-size: clamp(2.4rem, 14vh, 4.7rem);
+    font-size: clamp(2.4rem, 14dvh, 4.7rem);
     line-height: 1.04;
   }
 

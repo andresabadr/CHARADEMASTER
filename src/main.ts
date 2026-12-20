@@ -466,6 +466,7 @@ function bindPlaySwipe(): void {
   detachSwipe = attachVerticalSwipe(stage, {
     canInteract: () => engine.canSwipe(),
     onDrag: (dy, progress, direction) => {
+      card.style.animation = 'none';
       card.style.transition = 'none';
       const maxDrag = Math.min(220, Math.max(90, Math.round(window.innerHeight * 0.34)));
       const clampedY = Math.max(-maxDrag, Math.min(maxDrag, dy * 0.8));

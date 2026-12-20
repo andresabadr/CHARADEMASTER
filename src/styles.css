@@ -1556,9 +1556,37 @@ input {
 .results-footer {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   flex-shrink: 0;
   padding-top: 2px;
+}
+
+.results-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.app-credit {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.02em;
+}
+
+.app-credit a {
+  color: var(--gold);
+  text-decoration: none;
+  border-bottom: 1.5px solid rgba(255, 209, 102, 0.5);
+  padding-bottom: 1px;
+}
+
+.app-credit a:hover,
+.app-credit a:active {
+  color: #ffffff;
+  border-bottom-color: #ffffff;
 }
 
 .btn-replay {
@@ -1934,8 +1962,17 @@ input {
 
   .results-footer {
     grid-area: footer;
+    gap: 5px;
+  }
+
+  .results-actions {
     flex-direction: row;
     gap: 8px;
+  }
+
+  .app-credit {
+    margin-top: 5px;
+    font-size: 0.68rem;
   }
 
   .results-footer .btn-arcade-play,

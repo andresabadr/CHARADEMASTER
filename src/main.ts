@@ -131,6 +131,9 @@ function renderHome(): void {
           <span class="play-main">▶ ¡JUGAR ${escapeHtml(selectedCat.name.toUpperCase())}!</span>
           <span class="play-sub">${selectedCount} cartas · 02:00</span>
         </button>
+        <p class="app-credit">
+          creado por <a href="https://andresabadr.com" target="_blank" rel="noopener noreferrer">andresabadr.com</a>
+        </p>
       </footer>
       ${modalHtml}
     </div>
@@ -613,11 +616,16 @@ function renderResults(snap: GameSnapshot): void {
       </section>
 
       <footer class="results-footer">
-        <button type="button" class="btn-arcade-play btn-replay" id="btn-replay">
-          <span class="play-gloss" aria-hidden="true"></span>
-          <span>↻ JUGAR DE NUEVO</span>
-        </button>
-        <button type="button" class="btn-arcade-secondary" id="btn-change-cat">CAMBIAR MAZO</button>
+        <div class="results-actions">
+          <button type="button" class="btn-arcade-play btn-replay" id="btn-replay">
+            <span class="play-gloss" aria-hidden="true"></span>
+            <span>↻ JUGAR DE NUEVO</span>
+          </button>
+          <button type="button" class="btn-arcade-secondary" id="btn-change-cat">CAMBIAR MAZO</button>
+        </div>
+        <p class="app-credit">
+          creado por <a href="https://andresabadr.com" target="_blank" rel="noopener noreferrer">andresabadr.com</a>
+        </p>
       </footer>
     </div>
   `;

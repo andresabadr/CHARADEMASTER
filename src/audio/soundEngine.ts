@@ -83,32 +83,45 @@ function buildWordTimeoutAlarmUrl(): string {
   return URL.createObjectURL(encodeWavFromSamples(samples, sampleRate));
 }
 
-function buildRoundEndAlarmUrl(): string {
+function buildRoundEndFanfareUrl(): string {
   const sampleRate = 22050;
-  const duration = 1.25;
+  const duration = 2.05;
   const total = Math.floor(sampleRate * duration);
   const samples = new Float32Array(total);
 
-  // Classic game-show buzzer horn (descending authoritative double blast)
+  // Triumphant brass-like fanfare: C5 - E5 - G5 - C6 (chord swell)
+  const notes: Array<{ start: number; end: number; freqs: number[]; gain: number }> = [
+    { start: 0.0, end: 0.17, freqs: [523.25, 261.63], gain: 0.85 },
+    { start: 0.19, end: 0.36, freqs: [659.25, 329.63], gain: 0.88 },
+    { start: 0.38, end: 0.55, freqs: [783.99, 392.0], gain: 0.92 },
+    { start: 0.58, end: 0.78, freqs: [659.25, 523.25], gain: 0.85 },
+    { start: 0.82, end: 1.98, freqs: [1046.5, 783.99, 659.25, 523.25], gain: 1.0 }
+  ];
+
   for (let i = 0; i < total; i++) {
     const t = i / sampleRate;
-    let env = 0;
-    let freq = 440;
-    if (t < 0.32) {
-      env = Math.min(1, t / 0.01) * Math.min(1, (0.32 - t) / 0.025);
-      freq = 660;
-    } else if (t >= 0.38 && t <= 1.22) {
-      const local = t - 0.38;
-      const len = 0.84;
-      env = Math.min(1, local / 0.01) * Math.min(1, (len - local) / 0.08);
-      freq = 520 - local * 140;
+    let mixed = 0;
+    for (const n of notes) {
+      if (t >= n.start && t <= n.end) {
+        const local = t - n.start;
+        const len = n.end - n.start;
+        const attack = Math.min(1, local / 0.015);
+        const release = Math.min(1, (len - local) / Math.min(0.18, len * 0.35));
+        const env = attack * release;
+
+        let chord = 0;
+        for (const f of n.freqs) {
+          // Brass-style bright harmonic blend
+          const fund = Math.sin(2 * Math.PI * f * t);
+          const h2 = 0.52 * Math.sin(2 * Math.PI * f * 2 * t);
+          const h3 = 0.28 * Math.sin(2 * Math.PI * f * 3 * t);
+          const h4 = 0.14 * Math.sin(2 * Math.PI * f * 4 * t);
+          chord += (fund + h2 + h3 + h4) / n.freqs.length;
+        }
+        mixed += chord * env * n.gain;
+      }
     }
-    if (env > 0) {
-      const w1 = Math.sign(Math.sin(2 * Math.PI * freq * t));
-      const w2 = Math.sign(Math.sin(2 * Math.PI * (freq * 1.5) * t));
-      const w3 = Math.sin(2 * Math.PI * (freq * 0.5) * t);
-      samples[i] = Math.tanh((w1 * 0.7 + w2 * 0.45 + w3 * 0.4) * 1.9) * 0.98 * env;
-    }
+    samples[i] = Math.tanh(mixed * 1.65) * 0.96;
   }
 
   return URL.createObjectURL(encodeWavFromSamples(samples, sampleRate));
@@ -169,7 +182,7 @@ class SoundEngine {
       this.wordAlarmEl.preload = 'auto';
       this.wordAlarmEl.setAttribute('playsinline', 'true');
 
-      this.roundAlarmEl = new Audio(buildRoundEndAlarmUrl());
+      this.roundAlarmEl = new Audio(buildRoundEndFanfareUrl());
       this.roundAlarmEl.preload = 'auto';
       this.roundAlarmEl.setAttribute('playsinline', 'true');
     } catch {
@@ -353,36 +366,62 @@ class SoundEngine {
     }
   }
 
-  private playSynthRoundEndAlarm(): void {
+  public playScoreCountTick(step: number): void {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.compressor) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
     const now = ctx.currentTime;
-    const blasts: Array<[number, number, number, number]> = [
-      [0.0, 0.32, 660, 660],
-      [0.38, 1.2, 520, 390]
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    const freq = Math.min(1480, 520 + step * 38);
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(gain);
+    gain.connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
+  private playSynthRoundEndFanfare(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.compressor) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    const steps: Array<{ start: number; dur: number; freqs: number[] }> = [
+      { start: 0.0, dur: 0.17, freqs: [523.25, 261.63] },
+      { start: 0.19, dur: 0.17, freqs: [659.25, 329.63] },
+      { start: 0.38, dur: 0.17, freqs: [783.99, 392.0] },
+      { start: 0.58, dur: 0.2, freqs: [659.25, 523.25] },
+      { start: 0.82, dur: 1.15, freqs: [1046.5, 783.99, 659.25, 523.25] }
     ];
 
-    for (const [startOff, endOff, fStart, fEnd] of blasts) {
-      const s = now + startOff;
-      const e = now + endOff;
-      for (const mult of [1, 1.5]) {
+    for (const step of steps) {
+      const s = now + step.start;
+      const e = s + step.dur;
+      for (const freq of step.freqs) {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(fStart * mult, s);
-        osc.frequency.linearRampToValueAtTime(fEnd * mult, e);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, s);
 
+        const peak = 0.42 / Math.sqrt(step.freqs.length);
         gain.gain.setValueAtTime(0.001, s);
-        gain.gain.linearRampToValueAtTime(0.72, s + 0.012);
-        gain.gain.setValueAtTime(0.72, e - 0.06);
+        gain.gain.linearRampToValueAtTime(peak, s + 0.018);
+        gain.gain.setValueAtTime(peak * 0.85, Math.max(s + 0.03, e - 0.12));
         gain.gain.exponentialRampToValueAtTime(0.001, e);
 
         osc.connect(gain);
         gain.connect(this.compressor);
         osc.start(s);
-        osc.stop(e + 0.02);
+        osc.stop(e + 0.03);
       }
     }
   }
@@ -413,7 +452,7 @@ class SoundEngine {
   }
 
   /**
-   * Loud end-of-round alarm when the 2-minute timer ends.
+   * Celebratory fanfare when the 2-minute round finishes.
    */
   public playRoundEndAlarm(): void {
     if (this.muted) return;
@@ -426,7 +465,7 @@ class SoundEngine {
         this.roundAlarmEl.currentTime = 0;
         const p = this.roundAlarmEl.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => this.playSynthRoundEndAlarm());
+          p.catch(() => this.playSynthRoundEndFanfare());
           return;
         }
         return;
@@ -434,7 +473,7 @@ class SoundEngine {
         // Fallback below
       }
     }
-    this.playSynthRoundEndAlarm();
+    this.playSynthRoundEndFanfare();
   }
 }
 

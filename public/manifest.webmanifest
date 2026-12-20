@@ -1,7 +1,7 @@
 {
   "name": "CHARADEMASTER",
   "short_name": "CharadeMaster",
-  "description": "Juego móvil de charadas con temporizador de 20s por palabra y rondas de 2 minutos.",
+  "description": "Juego móvil de charadas con temporizador de 30s por palabra y rondas de 2 minutos.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0f1e",

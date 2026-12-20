@@ -18,6 +18,7 @@ let selectedCategoryId: string = CATEGORIES[0].id;
 let modalCategoryId: string | null = null;
 let modalError = '';
 let detachSwipe: (() => void) | null = null;
+let scoreCountTimerId: number | null = null;
 
 function formatRoundClock(ms: number): string {
   const totalSec = Math.ceil(ms / 1000);
@@ -37,6 +38,7 @@ function escapeHtml(text: string): string {
 
 function renderHome(): void {
   cleanupSwipe();
+  cleanupScoreCounter();
   const muted = soundEngine.isMuted();
   const selectedCat = getCategoryById(selectedCategoryId) ?? CATEGORIES[0];
   const selectedCount = getCategoryWords(selectedCat.id).length;
@@ -71,7 +73,7 @@ function renderHome(): void {
           <span class="brand-badge">🎭</span>
           <div>
             <h1 class="brand-title">CHARADEMASTER</h1>
-            <p class="brand-sub">20s por palabra · 2 min por ronda</p>
+            <p class="brand-sub">30s por palabra · 2 min por ronda</p>
           </div>
         </div>
         <button type="button" class="icon-btn" id="btn-mute" aria-label="${muted ? 'Activar sonido' : 'Silenciar'}">
@@ -418,8 +420,30 @@ function bindPlaySwipe(): void {
   });
 }
 
+function cleanupScoreCounter(): void {
+  if (scoreCountTimerId !== null) {
+    clearInterval(scoreCountTimerId);
+    scoreCountTimerId = null;
+  }
+}
+
+function renderFanfareConfetti(): string {
+  const colors = ['#facc15', '#4ade80', '#38bdf8', '#f472b6', '#fb923c', '#a78bfa'];
+  const pieces = Array.from({ length: 28 }, (_, i) => {
+    const left = ((i * 37) % 96) + 2;
+    const delay = ((i * 73) % 750);
+    const dur = 1700 + ((i * 197) % 1300);
+    const drift = ((i % 2 === 0 ? 1 : -1) * (18 + ((i * 13) % 45)));
+    const rot = 240 + ((i * 67) % 480);
+    const color = colors[i % colors.length];
+    return `<span class="confetti-piece" style="left:${left}%;background:${color};--delay:${delay}ms;--dur:${dur}ms;--drift:${drift}px;--rot:${rot}deg;"></span>`;
+  }).join('');
+  return `<div class="fanfare-confetti" aria-hidden="true">${pieces}</div>`;
+}
+
 function renderResults(snap: GameSnapshot): void {
   cleanupSwipe();
+  cleanupScoreCounter();
   const cat = snap.category!;
   const best = getHighScore(cat.id);
 
@@ -437,7 +461,7 @@ function renderResults(snap: GameSnapshot): void {
                     : 'res-timeout';
               const badge =
                 item.outcome === 'point'
-                  ? '✓ Punto'
+                  ? '✓ +1 Punto'
                   : item.outcome === 'skip'
                     ? '↓ Pasada'
                     : '⏱ Tiempo';
@@ -453,16 +477,23 @@ function renderResults(snap: GameSnapshot): void {
 
   app.innerHTML = `
     <div class="screen screen-results" style="--cat-color: ${cat.color};">
-      <header class="results-header">
+      ${renderFanfareConfetti()}
+      <header class="results-header fanfare-header">
+        <div class="fanfare-burst" aria-hidden="true"></div>
+        <div class="fanfare-trophy" aria-hidden="true">🎉</div>
         <div class="results-cat">${cat.icon} ${escapeHtml(cat.name)}</div>
-        <h1>¡TIEMPO CUMPLIDO!</h1>
+        <h1 class="fanfare-title">FIN DEL JUEGO</h1>
         ${snap.isNewRecord && snap.score > 0 ? `<div class="record-banner">🏆 ¡NUEVO RÉCORD!</div>` : ''}
       </header>
 
-      <section class="score-hero">
-        <div class="score-big">${snap.score}</div>
-        <div class="score-caption">${snap.score === 1 ? 'PALABRA ADIVINADA' : 'PALABRAS ADIVINADAS'}</div>
+      <section class="score-hero fanfare-card">
+        <div class="score-big" id="results-score-count">0</div>
+        <div class="score-caption">TOTAL DE PUNTOS POR ACIERTO</div>
         <div class="score-stats">
+          <div class="stat-box stat-hits">
+            <span class="stat-val">${snap.score}</span>
+            <span class="stat-lbl">Aciertos</span>
+          </div>
           <div class="stat-box">
             <span class="stat-val">${snap.skippedCount}</span>
             <span class="stat-lbl">Pasadas</span>
@@ -490,11 +521,32 @@ function renderResults(snap: GameSnapshot): void {
     </div>
   `;
 
+  if (snap.score > 0) {
+    const scoreEl = document.getElementById('results-score-count');
+    let shown = 0;
+    const stepMs = Math.max(55, Math.min(180, Math.floor(1100 / snap.score)));
+    scoreCountTimerId = window.setInterval(() => {
+      shown += 1;
+      if (scoreEl) {
+        scoreEl.textContent = String(shown);
+        scoreEl.classList.remove('score-bump');
+        void scoreEl.offsetWidth;
+        scoreEl.classList.add('score-bump');
+      }
+      soundEngine.playScoreCountTick(shown);
+      if (shown >= snap.score) {
+        cleanupScoreCounter();
+      }
+    }, stepMs);
+  }
+
   document.getElementById('btn-replay')?.addEventListener('click', () => {
+    cleanupScoreCounter();
     engine.startGame(cat);
   });
 
   document.getElementById('btn-change-cat')?.addEventListener('click', () => {
+    cleanupScoreCounter();
     engine.exitToHome();
   });
 }

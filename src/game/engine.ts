@@ -1,7 +1,7 @@
 import { Category, getCategoryWords, saveHighScore } from '../data/categories';
 import { soundEngine, vibrateDevice } from '../audio/soundEngine';
 
-export const WORD_TIME_MS = 20_000; // 20 seconds per word
+export const WORD_TIME_MS = 30_000; // 30 seconds per word
 export const ROUND_TIME_MS = 120_000; // 2 minutes total round
 const COUNTDOWN_SECONDS = 3;
 const TIMEOUT_FLASH_MS = 700;
